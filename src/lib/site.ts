@@ -6,24 +6,23 @@ export const SITE_NAME = "Atlaso";
 
 /**
  * Price per copy in rupees, all-inclusive (shipping and taxes). This is what the
- * backend charges (Pricing.UNIT_PRICE_MINOR). During the launch offer it's the
- * discounted price; BOOK_LIST_PRICE_INR is the regular price after the offer.
- * When the offer ends: set BOOK_PRICE_INR = BOOK_LIST_PRICE_INR here and in the
- * backend, and LAUNCH_OFFER_ACTIVE = false. The struck-through price must be a
- * price we genuinely charge afterwards (consumer protection rules).
+ * backend charges (Pricing.UNIT_PRICE_MINOR). The launch offer has ended, so the
+ * price is the regular price with no strikethrough. To run a sale again, lower
+ * BOOK_PRICE_INR here and in the backend and set LAUNCH_OFFER_ACTIVE = true; the
+ * struck-through BOOK_LIST_PRICE_INR must be a price we genuinely charge
+ * (consumer protection rules).
  */
-export const BOOK_PRICE_INR = 2499;
+export const BOOK_PRICE_INR = 2999;
 export const BOOK_LIST_PRICE_INR = 2999;
-export const LAUNCH_OFFER_ACTIVE = true;
+export const LAUNCH_OFFER_ACTIVE = false;
 export const LAUNCH_OFFER_STARTS = "2026-11-25";
 export const LAUNCH_OFFER_ENDS = "2026-12-31";
 export const LAUNCH_OFFER_ENDS_LABEL = "31 December";
 /**
- * New orders are paused. The backend refuses create-order too (atlaso.orders.paused /
- * ORDERS_PAUSED), so this only shapes the UI: books can still be made, saved and viewed.
- * To take orders again, set this to false and ORDERS_PAUSED=false on Railway.
+ * Kill switch for new orders. The backend has its own (atlaso.orders.paused /
+ * ORDERS_PAUSED on Railway); this only shapes the UI. To pause, set both to true.
  */
-export const ORDERS_PAUSED = true;
+export const ORDERS_PAUSED = false;
 export const ORDERS_PAUSED_MESSAGE = "We've paused new orders for now. Your book stays saved in your account.";
 
 export const BOOK_PAGES = 50;
@@ -31,7 +30,7 @@ export const BOOK_SIZE = "6.9 × 9.8 inch";
 
 export const DEFAULT_TITLE = "Atlaso | Travel Photo Books Made From Your Trip Photos";
 export const DEFAULT_DESCRIPTION =
-  "Turn your trip photos into a hardbound travel photo book in minutes. Upload your photos, pick a country cover, and we design, print and deliver it across India. ₹2,499 launch price, shipping included.";
+  "Turn your trip photos into a hardbound travel photo book in minutes. Upload your photos, pick a country cover, and we design, print and deliver it across India. ₹2,999, shipping included.";
 
 export function formatInr(n: number): string {
   return `₹${n.toLocaleString("en-IN")}`;
