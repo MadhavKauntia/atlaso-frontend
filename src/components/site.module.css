@@ -34,6 +34,7 @@
   align-items: center;
   gap: 18px;
   flex-wrap: wrap;
+  margin-left: auto;
 }
 .navLink {
   font-family: var(--font-dm-sans), sans-serif;
@@ -57,6 +58,20 @@
   transition: background 160ms ease, color 160ms ease;
 }
 .navCta:hover { background: var(--sb-orange); color: var(--sb-cream); }
+
+/* Phones: logo and "start" share the top row, the links sit in an even row below. */
+@media (max-width: 640px) {
+  .header { padding: 12px 16px 10px; row-gap: 10px; }
+  .navCta { margin-left: auto; }
+  .nav {
+    order: 3;
+    flex: 1 0 100%;
+    margin-left: 0;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 12px;
+  }
+}
 
 /* Footer */
 .footer {

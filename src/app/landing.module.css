@@ -124,6 +124,8 @@
   font-weight: 700;
   font-size: clamp(30px, 3.6vw, 48px);
   letter-spacing: -0.035em;
+  line-height: 1.1;
+  text-wrap: balance;
   margin: 0;
 }
 .coversHead p {
@@ -131,6 +133,8 @@
   color: #6a5f50;
   margin: 12px auto 0;
   max-width: 52ch;
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 .coversRow {
   display: flex;
@@ -249,3 +253,23 @@
   transition: border-color 160ms ease, background 160ms ease;
 }
 .destinationLinks a:hover { border-color: var(--sb-ink); background: #fff; color: var(--sb-ink); }
+
+/* Phones: a tidy 2 × 2 of covers with a gentle tilt; the desktop offsets make them collide. */
+@media (max-width: 640px) {
+  .covers { padding: 48px 16px 56px; }
+  .coversRow {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 150px));
+    gap: 28px 22px;
+    margin-top: 32px;
+  }
+  .coverFig { width: auto; }
+  .coverFig:nth-child(odd) { transform: rotate(-3deg); }
+  .coverFig:nth-child(even) { transform: rotate(3deg) translateY(10px); }
+  .coverFig:hover { transform: none; }
+  .coverBook { box-shadow: 6px 8px 0 rgba(38, 34, 32, 0.16); }
+  .destinations { margin-top: 48px; }
+  .destinations h3 { font-size: 18px; text-wrap: balance; }
+  .destinationLinks { gap: 8px 6px; }
+  .coversCta { margin-top: 36px; }
+}

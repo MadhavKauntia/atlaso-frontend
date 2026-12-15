@@ -31,8 +31,8 @@ export default function SiteHeader() {
         <Link href="/how-it-works" className={s.navLink}>how it works</Link>
         <Link href="/faq" className={s.navLink}>faq</Link>
         <Link href="/account" className={s.navLink}>account</Link>
-        <Link href="/create" className={s.navCta}>start ›</Link>
       </nav>
+      <Link href="/create" className={s.navCta}>start ›</Link>
     </header>
     <ResumeBanner />
     </>

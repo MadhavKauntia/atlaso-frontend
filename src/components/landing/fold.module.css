@@ -285,6 +285,14 @@
   .stage { margin-top: 36px; }
   .cta { margin-top: 40px; font-size: 20px; padding: 18px 32px; gap: 16px; }
   .ctaArrow { font-size: 26px; }
+  .cta { white-space: nowrap; }
+}
+
+@media (max-width: 400px) {
+  .inner { padding: 64px 16px 72px; }
+  .h2 { font-size: 36px; }
+  .cta { font-size: 18px; padding: 17px 24px; gap: 12px; }
+  .ctaArrow { font-size: 22px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
