@@ -9,6 +9,9 @@ import bali from "@/content/blog/bali-photo-book-ideas";
 import thailand from "@/content/blog/thailand-photo-book-ideas";
 import japan from "@/content/blog/japan-photo-book-ideas";
 import dubai from "@/content/blog/dubai-photo-book-ideas";
+import sriLanka from "@/content/blog/sri-lanka-photo-book-ideas";
+import vietnam from "@/content/blog/vietnam-photo-book-ideas";
+import giftIdeas from "@/content/blog/travel-photo-book-gift-ideas";
 
 export interface BlogPost {
   slug: string;
@@ -29,7 +32,7 @@ export interface BlogPost {
   body: string;
 }
 
-export const POSTS: BlogPost[] = [makePhotoBook, choosePhotos, honeymoon, bali, thailand, japan, dubai].sort((a, b) =>
+export const POSTS: BlogPost[] = [makePhotoBook, choosePhotos, honeymoon, bali, thailand, japan, dubai, sriLanka, vietnam, giftIdeas].sort((a, b) =>
   b.published.localeCompare(a.published),
 );
 
