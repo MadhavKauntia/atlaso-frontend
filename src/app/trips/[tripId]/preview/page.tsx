@@ -12,7 +12,7 @@ import FullPageLoader from "@/components/FullPageLoader";
 import FlowTopbar from "@/components/layout/FlowTopbar";
 import CountryCover from "@/components/covers/CountryCover";
 import PreviewOnboarding from "./PreviewOnboarding";
-import { buildSpreads, PageRenderer, SpreadFrame, SpreadPages, type PersistEdit } from "@/components/book/BookSpreads";
+import { buildSpreads, PageRenderer, SpreadFrame, SpreadNav, SpreadPages, SpreadThumbContent, spreadThumbStyle, ThumbHalf, type PersistEdit } from "@/components/book/BookSpreads";
 import { usePhotoUpload } from "@/lib/upload/usePhotoUpload";
 import { PendingTile } from "@/components/upload/UploadTiles";
 import type { PendingCard } from "@/lib/upload/pipeline";
@@ -698,11 +698,6 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
             const firstInterior = idx === 1;
             const draggable = !!pairs && idx >= pairs.start && idx <= pairs.end && (pairs.end > pairs.start);
             const isDragSource = railDrag?.from === idx;
-            const leftPage = sp[0];
-            const rightPage = sp[1];
-            const label = isCover ? "CV" : sp.length === 2
-              ? `${sp[0].pageNumber}-${sp[1].pageNumber}`
-              : `${sp[0].pageNumber}`;
 
             return (
               <div
@@ -718,39 +713,13 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
                 title={draggable ? "Drag to move these pages" : undefined}
                 data-onboard={draggable && idx === pairs?.start ? "rearrange" : undefined}
                 style={{
-                  aspectRatio: "993.6 / 705.6",
-                  flexShrink: 0,
-                  borderRadius: 6,
-                  overflow: "hidden",
+                  ...spreadThumbStyle(currentSpread === idx),
                   cursor: draggable ? (railDrag ? "grabbing" : "grab") : "pointer",
-                  position: "relative",
-                  border: `2px solid ${currentSpread === idx ? "var(--sb-gold)" : "transparent"}`,
-                  transition: "border-color 0.15s, transform 0.15s, opacity 0.15s",
-                  display: "flex",
-                  background: "var(--sb-cream)",
                   opacity: isDragSource ? 0.35 : 1,
                   touchAction: "pan-y",
                 }}
               >
-                <div style={{ position: "absolute", top: 2, left: 3, fontSize: 9, color: "var(--sb-cream)", fontWeight: 700, background: "rgba(20,17,15,0.7)", padding: "1px 5px", borderRadius: 3, zIndex: 1, fontFamily: "var(--font-dm-sans)" }}>
-                  {label}
-                </div>
-                {isCover ? (
-                  <div style={{ flex: 1, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--sb-cream)" }}>
-                    <CountryCover country={book.coverCountry} title={book.title} description={book.subtitle ?? ""} bg={book.coverPaletteId ?? null} spine={false} style={{ height: "88%", aspectRatio: "0.707" }} />
-                  </div>
-                ) : firstInterior ? (
-                  // First interior page opens on the right, blank on the left.
-                  <>
-                    <ThumbHalf page={undefined} tripId={tripId} photoUrls={thumbUrls} />
-                    <ThumbHalf page={leftPage} tripId={tripId} photoUrls={thumbUrls} />
-                  </>
-                ) : (
-                  <>
-                    <ThumbHalf page={leftPage} tripId={tripId} photoUrls={thumbUrls} />
-                    <ThumbHalf page={rightPage} tripId={tripId} photoUrls={thumbUrls} />
-                  </>
-                )}
+                <SpreadThumbContent spread={sp} isCover={isCover} isFirstInterior={firstInterior} book={book} tripId={tripId} photoUrls={thumbUrls} />
               </div>
             );
           })}
@@ -831,41 +800,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
           </div>
 
           {/* Nav under book */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 24, maxWidth: 680, margin: "24px auto 0" }}>
-            <button
-              onClick={() => setCurrentSpread((s) => Math.max(0, s - 1))}
-              disabled={currentSpread === 0}
-              style={{
-                width: 42, height: 42, borderRadius: "50%",
-                border: "1px solid #5a5249", background: "transparent",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                cursor: currentSpread === 0 ? "not-allowed" : "pointer",
-                opacity: currentSpread === 0 ? 0.4 : 1,
-                fontSize: 16, color: "var(--sb-gold)",
-                transition: "background 0.15s, transform 0.15s",
-              }}
-            >
-              ←
-            </button>
-            <div style={{ fontFamily: "var(--font-dm-sans)", fontSize: 14, color: "var(--sb-muted)" }}>
-              Spread <strong style={{ color: "var(--sb-cream)", fontWeight: 700 }}>{currentSpread + 1}</strong> of {spreads.length}
-            </div>
-            <button
-              onClick={() => setCurrentSpread((s) => Math.min(spreads.length - 1, s + 1))}
-              disabled={currentSpread === spreads.length - 1}
-              style={{
-                width: 42, height: 42, borderRadius: "50%",
-                border: "1px solid #5a5249", background: "transparent",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                cursor: currentSpread === spreads.length - 1 ? "not-allowed" : "pointer",
-                opacity: currentSpread === spreads.length - 1 ? 0.4 : 1,
-                fontSize: 16, color: "var(--sb-gold)",
-                transition: "background 0.15s, transform 0.15s",
-              }}
-            >
-              →
-            </button>
-          </div>
+          <SpreadNav current={currentSpread} total={spreads.length} onPrev={() => setCurrentSpread((c) => Math.max(0, c - 1))} onNext={() => setCurrentSpread((c) => Math.min(spreads.length - 1, c + 1))} />
         </div>
 
         {/* Right: panel — hidden on mobile */}
@@ -1358,20 +1293,3 @@ function DayChip({ label, sub, active, onClick }: { label: string; sub?: string;
 }
 
 /** The intentionally-empty opening/closing page — labelled so it doesn't read as a bug. */
-function ThumbHalf({ page, tripId, photoUrls }: { page: PageData | undefined; tripId: string; photoUrls: Record<string, string> }) {
-  if (!page) return <div style={{ flex: 1, background: "var(--sb-panel-2)" }} />;
-  const firstSlot = page.slots?.[0];
-  if (!firstSlot) return <div style={{ flex: 1, background: "var(--sb-panel-2)" }} />;
-  return (
-    <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={photoUrls[firstSlot.photoId] ?? getPhotoImageUrl(tripId, firstSlot.photoId)}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-      />
-    </div>
-  );
-}

@@ -3,7 +3,7 @@
 // The book's spreads and pages as the customer preview draws them. Shared by the customer preview
 // (editable) and the read-only internal book view, so both always render a book identically.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { getPhotoImageUrl, updateSlotOffset, updateSlotRotation, updateSlotZoom, type Book, type PageData, type PhotoSlot } from "@/lib/api";
 import { activeLayoutId, LAYOUT_OPTIONS, type LayoutRect } from "@/lib/layouts";
 import CountryCover from "@/components/covers/CountryCover";
@@ -125,6 +125,123 @@ export function SpreadPages({ spread, isCover, isFirstInterior, book, renderPage
       </>
     )}
     </>
+  );
+}
+
+/** Base look of a spread thumbnail in the left rail; [active] outlines the spread on screen. */
+export function spreadThumbStyle(active: boolean): CSSProperties {
+  return {
+    aspectRatio: "993.6 / 705.6",
+    flexShrink: 0,
+    borderRadius: 6,
+    overflow: "hidden",
+    position: "relative",
+    border: `2px solid ${active ? "var(--sb-gold)" : "transparent"}`,
+    transition: "border-color 0.15s, transform 0.15s, opacity 0.15s",
+    display: "flex",
+    background: "var(--sb-cream)",
+  };
+}
+
+/** A spread thumbnail's contents: its page label and a small picture of each half. */
+export function SpreadThumbContent({ spread, isCover, isFirstInterior, book, tripId, photoUrls }: {
+  spread: PageData[];
+  isCover: boolean;
+  isFirstInterior: boolean;
+  book: Pick<Book, "coverCountry" | "title" | "subtitle" | "coverPaletteId">;
+  tripId: string;
+  photoUrls: Record<string, string>;
+}) {
+  const sp = spread;
+  const firstInterior = isFirstInterior;
+  const leftPage = sp[0];
+  const rightPage = sp[1];
+  const label = isCover ? "CV" : sp.length === 2
+    ? `${sp[0].pageNumber}-${sp[1].pageNumber}`
+    : `${sp[0].pageNumber}`;
+  const thumbUrls = photoUrls;
+  return (
+    <>
+            <div style={{ position: "absolute", top: 2, left: 3, fontSize: 9, color: "var(--sb-cream)", fontWeight: 700, background: "rgba(20,17,15,0.7)", padding: "1px 5px", borderRadius: 3, zIndex: 1, fontFamily: "var(--font-dm-sans)" }}>
+              {label}
+            </div>
+            {isCover ? (
+              <div style={{ flex: 1, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--sb-cream)" }}>
+                <CountryCover country={book.coverCountry} title={book.title} description={book.subtitle ?? ""} bg={book.coverPaletteId ?? null} spine={false} style={{ height: "88%", aspectRatio: "0.707" }} />
+              </div>
+            ) : firstInterior ? (
+              // First interior page opens on the right, blank on the left.
+              <>
+                <ThumbHalf page={undefined} tripId={tripId} photoUrls={thumbUrls} />
+                <ThumbHalf page={leftPage} tripId={tripId} photoUrls={thumbUrls} />
+              </>
+            ) : (
+              <>
+                <ThumbHalf page={leftPage} tripId={tripId} photoUrls={thumbUrls} />
+                <ThumbHalf page={rightPage} tripId={tripId} photoUrls={thumbUrls} />
+              </>
+            )}
+    </>
+  );
+}
+
+/** Previous / next arrows and "Spread N of M" under the book. */
+export function SpreadNav({ current, total, onPrev, onNext }: { current: number; total: number; onPrev: () => void; onNext: () => void }) {
+  const currentSpread = current;
+  return (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 24, maxWidth: 680, margin: "24px auto 0" }}>
+      <button
+        onClick={onPrev}
+        disabled={currentSpread === 0}
+        style={{
+          width: 42, height: 42, borderRadius: "50%",
+          border: "1px solid #5a5249", background: "transparent",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          cursor: currentSpread === 0 ? "not-allowed" : "pointer",
+          opacity: currentSpread === 0 ? 0.4 : 1,
+          fontSize: 16, color: "var(--sb-gold)",
+          transition: "background 0.15s, transform 0.15s",
+        }}
+      >
+        ←
+      </button>
+      <div style={{ fontFamily: "var(--font-dm-sans)", fontSize: 14, color: "var(--sb-muted)" }}>
+        Spread <strong style={{ color: "var(--sb-cream)", fontWeight: 700 }}>{currentSpread + 1}</strong> of {total}
+      </div>
+      <button
+        onClick={onNext}
+        disabled={currentSpread === total - 1}
+        style={{
+          width: 42, height: 42, borderRadius: "50%",
+          border: "1px solid #5a5249", background: "transparent",
+          display: "flex", alignItems: "center", justifyContent: "center",
+          cursor: currentSpread === total - 1 ? "not-allowed" : "pointer",
+          opacity: currentSpread === total - 1 ? 0.4 : 1,
+          fontSize: 16, color: "var(--sb-gold)",
+          transition: "background 0.15s, transform 0.15s",
+        }}
+      >
+        →
+      </button>
+    </div>
+  );
+}
+
+export function ThumbHalf({ page, tripId, photoUrls }: { page: PageData | undefined; tripId: string; photoUrls: Record<string, string> }) {
+  if (!page) return <div style={{ flex: 1, background: "var(--sb-panel-2)" }} />;
+  const firstSlot = page.slots?.[0];
+  if (!firstSlot) return <div style={{ flex: 1, background: "var(--sb-panel-2)" }} />;
+  return (
+    <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={photoUrls[firstSlot.photoId] ?? getPhotoImageUrl(tripId, firstSlot.photoId)}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+      />
+    </div>
   );
 }
 
