@@ -77,6 +77,20 @@ export default function UploadPage({ params }: { params: Promise<{ tripId: strin
     return () => { cancelled = true; };
   }, [tripId, setPhotos]);
 
+  // Once the book exists, this step is done. Continuing from here would build a brand-new book and
+  // throw away the user's edits, so send them to the preview, where they can still add photos.
+  useEffect(() => {
+    let cancelled = false;
+    getTrip(tripId)
+      .then((trip) => {
+        if (!cancelled && (trip.status === "BOOK_GENERATED" || trip.status === "ORDERED")) {
+          router.replace(`/trips/${tripId}/preview`);
+        }
+      })
+      .catch(() => { /* leave the page usable; Continue re-checks the trip anyway */ });
+    return () => { cancelled = true; };
+  }, [tripId, router]);
+
   // Reflect current notification permission (client-only, no SSR mismatch).
   useEffect(() => {
     setNotifyPerm(canNotify() ? Notification.permission : "unsupported");
@@ -231,7 +245,7 @@ export default function UploadPage({ params }: { params: Promise<{ tripId: strin
           </h1>
           <p style={{ fontSize: 17, color: "var(--sb-muted)", maxWidth: 680, lineHeight: 1.5 }}>
             <strong style={{ fontWeight: 700, color: "var(--sb-cream)" }}>No need to hand-pick your best. Just add them all.</strong><br />
-            Drop in 50 to 1000 photos and we'll curate the highlights into your book. You can't add more later, so upload everything now.
+            Drop in 50 to 1000 photos and we'll curate the highlights into your book. Upload everything now so we have the most to choose from. You can still add a few more while you edit the book.
           </p>
         </div>
 

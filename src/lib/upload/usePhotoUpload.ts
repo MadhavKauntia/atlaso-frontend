@@ -49,6 +49,9 @@ export interface UsePhotoUploadOptions {
   concurrency?: number;
   /** Fires after every upload batch settles — used to (re)run location inference. */
   onBatchSettled?: () => void;
+  /** Hold the initial photo fetch until true, e.g. until an auth check has finished (an
+   *  unauthenticated fetch of a claimed trip 401s and redirects to login). Default true. */
+  fetchEnabled?: boolean;
 }
 
 /**
@@ -58,7 +61,7 @@ export interface UsePhotoUploadOptions {
  * identically. Presentation (inference banner, tab badge, notifications) stays
  * in the pages.
  */
-export function usePhotoUpload({ tripId, concurrency = UPLOAD_CONCURRENCY, onBatchSettled }: UsePhotoUploadOptions) {
+export function usePhotoUpload({ tripId, concurrency = UPLOAD_CONCURRENCY, onBatchSettled, fetchEnabled = true }: UsePhotoUploadOptions) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [pendingCards, setPendingCards] = useState<PendingCard[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -82,10 +85,10 @@ export function usePhotoUpload({ tripId, concurrency = UPLOAD_CONCURRENCY, onBat
   const acceptedCount = useRef(0);
 
   useEffect(() => {
-    if (initialFetch.current) return;
+    if (!fetchEnabled || initialFetch.current) return;
     initialFetch.current = true;
     getPhotos(tripId).then(setPhotos).catch(() => {});
-  }, [tripId]);
+  }, [tripId, fetchEnabled]);
 
   const handleFiles = useCallback(async (dropped: UploadSource[]) => {
     if (!dropped.length) return;

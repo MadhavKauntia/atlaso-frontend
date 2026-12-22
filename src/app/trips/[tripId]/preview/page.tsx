@@ -13,6 +13,10 @@ import FullPageLoader from "@/components/FullPageLoader";
 import FlowTopbar from "@/components/layout/FlowTopbar";
 import CountryCover from "@/components/covers/CountryCover";
 import PreviewOnboarding from "./PreviewOnboarding";
+import { usePhotoUpload } from "@/lib/upload/usePhotoUpload";
+import { PendingTile } from "@/components/upload/UploadTiles";
+import type { PendingCard } from "@/lib/upload/pipeline";
+import { isPhoneBrowser } from "@/lib/device";
 
 const ONBOARDING_KEY = "atlaso_preview_onboarded";
 
@@ -23,6 +27,12 @@ const ONBOARDING_KEY = "atlaso_preview_onboarded";
 export type PersistEdit = (key: string | null, save: () => Promise<unknown>) => void;
 
 const EDIT_SAVE_ATTEMPTS = 3;
+
+/** Same order the server returns photos in: capture time, falling back to upload time. */
+function byTimeline(a: Photo, b: Photo): number {
+  const t = (p: Photo) => Date.parse(p.metadata?.takenAt ?? p.uploadedAt) || 0;
+  return t(a) - t(b);
+}
 
 /**
  * Groups pages into on-screen spreads: the cover alone (index 0, no pages), the first page alone
@@ -95,6 +105,31 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   const [mounted, setMounted] = useState<Set<number>>(() => new Set([0]));
   const [error, setError] = useState<string | null>(null);
   const [photos, setPhotos] = useState<Photo[]>([]);
+  // Photos can still be added on the preview (until the book is ordered). They join the pool the
+  // Replace picker draws from; the book itself doesn't change until the user places them.
+  const upload = usePhotoUpload({
+    tripId,
+    concurrency: typeof navigator !== "undefined" && isPhoneBrowser() ? 3 : undefined,
+    fetchEnabled: ready,
+  });
+  const uploadedPhotos = upload.photos;
+  // Leaving mid-upload would cut it off, so ask first (same as the upload step).
+  useEffect(() => {
+    if (!upload.uploading) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [upload.uploading]);
+  useEffect(() => {
+    if (!uploadedPhotos.length) return;
+    setPhotos((prev) => {
+      const known = new Set(prev.map((p) => p.id));
+      const added = uploadedPhotos.filter((p) => !known.has(p.id));
+      return added.length ? [...prev, ...added].sort(byTimeline) : prev;
+    });
+  }, [uploadedPhotos]);
+  // Regenerating builds a new book version and drops every manual edit, so it asks first.
+  const [confirmRegen, setConfirmRegen] = useState(false);
   // Which slot the photo picker is currently open for (null = closed).
   const [picker, setPicker] = useState<{ pageId: string; slotIndex: number; currentPhotoId: string } | null>(null);
   // The page whose layout is currently being switched (awaiting the server), so we can dim it and
@@ -911,7 +946,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
         {/* Right: panel — hidden on mobile */}
         <div className="flow-preview-panel" style={{ position: "sticky", top: 100, background: "var(--sb-panel)", borderRadius: 18, border: "1px solid #46403a", padding: 20 }}>
           <button
-            onClick={() => router.push(`/trips/${tripId}/generating?regenerateFrom=${book.id}`)}
+            onClick={() => setConfirmRegen(true)}
             style={{
               display: "flex", alignItems: "center", gap: 10,
               width: "100%", padding: "12px 14px", marginBottom: 16,
@@ -970,12 +1005,20 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
         }}>→</span>
       </button>
 
+      {confirmRegen && (
+        <ConfirmRegenerateModal
+          onCancel={() => setConfirmRegen(false)}
+          onConfirm={() => router.push(`/trips/${tripId}/generating?regenerateFrom=${book.id}`)}
+        />
+      )}
+
       {picker && (
         <PhotoPickerModal
           tripId={tripId}
           photos={photos}
           usedPhotoIds={usedPhotoIds}
           currentPhotoId={picker.currentPhotoId}
+          upload={upload}
           onClose={() => setPicker(null)}
           onSelect={(photoId) => handlePhotoReplaced(picker.pageId, picker.slotIndex, photoId)}
         />
@@ -1032,14 +1075,44 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   );
 }
 
-function PhotoPickerModal({ tripId, photos, usedPhotoIds, currentPhotoId, onClose, onSelect }: {
+function PhotoPickerModal({ tripId, photos, usedPhotoIds, currentPhotoId, upload, onClose, onSelect }: {
   tripId: string;
   photos: Photo[];
   usedPhotoIds: Set<string>;
   currentPhotoId: string;
+  upload: Pick<ReturnType<typeof usePhotoUpload>, "handleFiles" | "pendingCards" | "uploading" | "uploadPct" | "error" | "dismissPending" | "thumbUrls">;
   onClose: () => void;
   onSelect: (photoId: string) => void;
 }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length) {
+      // Show the new photos where they land: the full timeline, not a single day.
+      setDayFilter("all");
+      // Scroll to the first of this batch once it arrives (see the effect below).
+      knownIdsAtPick.current = new Set(photos.map((p) => p.id));
+      upload.handleFiles(files);
+    }
+    e.target.value = ""; // so picking the same file again re-fires change
+  };
+  // Photos added in this visit (they have a local thumbnail), badged "New" so they're easy to spot.
+  const isNew = (id: string) => upload.thumbUrls.current.has(id);
+  // New photos slot into the timeline by capture date (undated ones go last), often far from where
+  // the picker is scrolled. After a pick, bring the first photo of that batch into view once it's
+  // uploaded; later arrivals in the same batch don't move the scroll again.
+  const tileEls = useRef(new Map<string, HTMLButtonElement>());
+  const knownIdsAtPick = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const known = knownIdsAtPick.current;
+    if (!known) return;
+    const first = photos.find((p) => !known.has(p.id) && isNew(p.id));
+    if (!first) return;
+    knownIdsAtPick.current = null;
+    // Wait a frame so the tile is laid out in its column before scrolling to it.
+    requestAnimationFrame(() => tileEls.current.get(first.id)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- isNew reads a ref; photos is the trigger
+  }, [photos]);
   const COL_W = 160;
   const GAP = 10;
   // CSS columns fill top-to-bottom (column-major), which scrambles the chronological order when read
@@ -1093,7 +1166,11 @@ function PhotoPickerModal({ tripId, photos, usedPhotoIds, currentPhotoId, onClos
     return (
       <button
         key={photo.id}
-        ref={isCurrent ? currentTileRef : undefined}
+        ref={(el) => {
+          if (isCurrent) currentTileRef.current = el;
+          if (el) tileEls.current.set(photo.id, el);
+          else tileEls.current.delete(photo.id);
+        }}
         onClick={() => !isCurrent && onSelect(photo.id)}
         disabled={isCurrent}
         style={{
@@ -1106,7 +1183,7 @@ function PhotoPickerModal({ tripId, photos, usedPhotoIds, currentPhotoId, onClos
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={photo.thumbnailUrl ?? photo.imageUrl ?? getPhotoImageUrl(tripId, photo.id)}
+          src={upload.thumbUrls.current.get(photo.id) ?? photo.thumbnailUrl ?? photo.imageUrl ?? getPhotoImageUrl(tripId, photo.id)}
           alt={photo.originalFilename ?? ""}
           loading="lazy"
           style={{ width: "100%", aspectRatio, height: "auto", display: "block", objectFit: "contain", opacity: isCurrent ? 0.55 : 1 }}
@@ -1119,6 +1196,11 @@ function PhotoPickerModal({ tripId, photos, usedPhotoIds, currentPhotoId, onClos
         {isUsed && (
           <div style={{ position: "absolute", top: 6, left: 6, background: "rgba(20,17,15,0.8)", color: "var(--sb-cream)", fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 100, fontFamily: "var(--font-dm-sans)" }}>
             In book
+          </div>
+        )}
+        {!isCurrent && !isUsed && isNew(photo.id) && (
+          <div style={{ position: "absolute", top: 6, left: 6, background: "var(--sb-gold)", color: "var(--sb-bg-deep)", fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 100, fontFamily: "var(--font-dm-sans)" }}>
+            New
           </div>
         )}
       </button>
@@ -1144,18 +1226,36 @@ function PhotoPickerModal({ tripId, photos, usedPhotoIds, currentPhotoId, onClos
           border: "1px solid #46403a",
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
           <div>
             <div style={{ fontFamily: "var(--font-dm-sans)", fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em", color: "var(--sb-cream)" }}>Replace photo</div>
-            <div style={{ fontSize: 13, color: "var(--sb-muted)", marginTop: 2, fontFamily: "var(--font-dm-sans)" }}>Pick any photo from this trip.</div>
+            <div style={{ fontSize: 13, color: "var(--sb-muted)", marginTop: 2, fontFamily: "var(--font-dm-sans)" }}>Pick any photo from this trip, or add more.</div>
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+          {/* `image/*` rather than a MIME list: a narrow list greys out HEIC photos in the iOS picker.
+              The upload pipeline validates types and converts HEIC after selection. */}
+          <input ref={fileInput} type="file" accept="image/*" multiple onChange={onPick} style={{ display: "none" }} />
+          <button
+            onClick={() => fileInput.current?.click()}
+            style={{
+              padding: "8px 14px", borderRadius: 999, border: "1px solid var(--sb-gold)", background: "transparent",
+              cursor: "pointer", fontSize: 13, fontWeight: 700, color: "var(--sb-gold)", fontFamily: "var(--font-dm-sans)", whiteSpace: "nowrap",
+            }}
+          >
+            + Add photos
+          </button>
           <button
             onClick={onClose}
             style={{ width: 32, height: 32, borderRadius: "50%", border: "1px solid #5a5249", background: "transparent", cursor: "pointer", fontSize: 16, color: "var(--sb-gold)" }}
           >
             ✕
           </button>
+          </div>
         </div>
+
+        {(upload.uploading || upload.error || upload.pendingCards.length > 0) && (
+          <AddPhotosStatus pendingCards={upload.pendingCards} uploading={upload.uploading} uploadPct={upload.uploadPct} error={upload.error} onDismiss={upload.dismissPending} />
+        )}
 
         {showDayFilter && (
           <div role="tablist" aria-label="Filter by day" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 12, marginBottom: 4, flexShrink: 0 }}>
@@ -1185,6 +1285,102 @@ function PhotoPickerModal({ tripId, photos, usedPhotoIds, currentPhotoId, onClos
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Asks before regenerating: a new version is built from scratch, so the user's edits don't carry over. */
+function ConfirmRegenerateModal({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+  return (
+    <div
+      onClick={onCancel}
+      style={{
+        position: "fixed", inset: 0, zIndex: 300, background: "rgba(20,17,15,0.7)", backdropFilter: "blur(2px)",
+        display: "flex", alignItems: "center", justifyContent: "center", padding: 24,
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="regen-title"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: "var(--sb-panel)", borderRadius: 18, padding: "32px 32px 26px", maxWidth: 420, width: "100%",
+          border: "1px solid #46403a", boxShadow: "0 24px 60px rgba(0,0,0,0.5)", fontFamily: "var(--font-dm-sans)",
+        }}
+      >
+        <h2 id="regen-title" style={{ fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em", color: "var(--sb-cream)", marginBottom: 10, lineHeight: 1.15 }}>
+          Rebuild your book?
+        </h2>
+        <p style={{ fontSize: 14, color: "var(--sb-muted)", lineHeight: 1.6, marginBottom: 24 }}>
+          We&apos;ll pick the best shots again from all your photos, including any you&apos;ve added, and lay out a
+          fresh book. <strong style={{ color: "var(--sb-cream)", fontWeight: 700 }}>Your edits won&apos;t carry over</strong>:
+          swapped and replaced photos, layouts, page order and framing.
+        </p>
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <button
+            onClick={onCancel}
+            autoFocus
+            style={{
+              padding: "11px 18px", borderRadius: 999, border: "1px solid #5a5249", background: "transparent",
+              color: "var(--sb-cream)", fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: "var(--font-dm-sans)",
+            }}
+          >
+            Keep my edits
+          </button>
+          <button
+            onClick={onConfirm}
+            style={{
+              padding: "11px 18px", borderRadius: 999, border: "none", background: "var(--sb-red)",
+              color: "var(--sb-cream)", fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: "var(--font-bricolage)",
+            }}
+          >
+            Rebuild book
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Progress and in-flight tiles for photos being added from the Replace picker. */
+function AddPhotosStatus({ pendingCards, uploading, uploadPct, error, onDismiss }: {
+  pendingCards: PendingCard[];
+  uploading: boolean;
+  uploadPct: number;
+  error: string | null;
+  onDismiss: (id: string) => void;
+}) {
+  const failed = pendingCards.filter((c) => c.error).length;
+  const inFlight = pendingCards.length - failed;
+  return (
+    <div style={{ marginBottom: 14, flexShrink: 0, fontFamily: "var(--font-dm-sans)" }}>
+      {uploading && (
+        <>
+          <div style={{ height: 6, background: "var(--sb-panel-2)", borderRadius: 999, overflow: "hidden" }}>
+            <div style={{ height: "100%", width: `${uploadPct}%`, background: "var(--sb-gold)", transition: "width 0.2s" }} />
+          </div>
+          <div style={{ fontSize: 12, color: "var(--sb-muted)", marginTop: 6 }}>
+            Adding {inFlight} photo{inFlight === 1 ? "" : "s"}… {uploadPct}%. They&apos;ll appear below as they finish.
+          </div>
+        </>
+      )}
+      {failed > 0 && (
+        <div style={{ fontSize: 12, color: "var(--sb-red)", marginTop: 6 }}>
+          {failed} photo{failed === 1 ? "" : "s"} couldn&apos;t be added.
+        </div>
+      )}
+      {error && <div style={{ fontSize: 12, color: "var(--sb-red)", marginTop: 6 }}>{error}</div>}
+      {pendingCards.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(72px, 1fr))", gap: 8, marginTop: 10, maxHeight: 168, overflowY: "auto" }}>
+          {pendingCards.map((card) => <PendingTile key={card.tempId} card={card} onDismiss={onDismiss} />)}
+        </div>
+      )}
     </div>
   );
 }

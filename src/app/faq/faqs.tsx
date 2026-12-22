@@ -38,9 +38,10 @@ export const FAQS: { q: string; a: React.ReactNode }[] = [
     q: "Can I add more photos after my book is generated?",
     a: (
       <p>
-        No. Please upload everything before you generate the book. You can still swap, replace, and
-        rearrange the shots that made it in from what you uploaded, but new photos can&apos;t be added to a
-        book once it&apos;s created. So it&apos;s best to upload your whole trip up front.
+        Yes, until you place your order. On the preview, hit Replace on any photo and choose Add photos.
+        New photos don&apos;t change the book by themselves: you place them where you want them. We only
+        curate from what you upload before generating, so it&apos;s still best to upload your whole trip
+        up front.
       </p>
     ),
   },
