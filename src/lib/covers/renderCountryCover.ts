@@ -1,8 +1,18 @@
 import { getCountry, stampUrl, countryArtUrl, coverColors } from "@/lib/covers/countries";
+import {
+  COVER_W,
+  COVER_H,
+  TITLE_FAMILY,
+  DESC_FAMILY,
+  TITLE_TRACK,
+  DESC_TRACK,
+  TITLE_LEAD,
+  DESC_ALPHA,
+  layoutCover,
+  canvasMeasure,
+} from "@/lib/covers/coverLayout";
 
-const COVER_W = 1414;
-const COVER_H = 2000; // 0.707 portrait, matches the cover art
-const DESC_FONT = "'Gochi Hand', 'Comic Sans MS', cursive";
+const DESC_FONT = DESC_FAMILY;
 
 /**
  * Loads a font face and resolves only once the browser confirms it's ready to
@@ -49,7 +59,7 @@ export async function renderCountryCoverPng(
   const art = countryArtUrl(def);
   const colors = coverColors(country, bgOverride);
 
-  const TITLE_FONT = "'Aloja', 'Roboto Serif', Georgia, serif";
+  const TITLE_FONT = TITLE_FAMILY;
   // Ensure the cover fonts are actually loaded before drawing to canvas. A plain
   // `document.fonts.load` + allSettled only *waits*; it doesn't verify the face is
   // ready, so a slow/failed woff2 fetch would silently draw the description in the
@@ -76,43 +86,39 @@ export async function renderCountryCoverPng(
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, COVER_W, COVER_H);
 
-    // Load the stamp first so the whole title + description + stamp group can be
-    // vertically centred on the face (was previously anchored toward the top).
+    // Typography and spacing come from the shared layout so the print matches the preview.
     const img = await loadImage(stamp);
-    const sw = COVER_W * 0.38;
-    const sh = img.naturalHeight ? (sw / img.naturalWidth) * img.naturalHeight : sw / 0.809;
-
-    // title size — shrink for longer names
-    const tl = displayTitle.length;
-    const titleH = tl <= 6 ? 0.1 : tl <= 9 ? 0.078 : tl <= 12 ? 0.064 : 0.053;
-    const titlePx = Math.round(COVER_H * titleH);
-    const descPx = Math.round(COVER_H * 0.026);
-    const gapTitleDesc = COVER_H * 0.014; // ~2cqw, matches the preview
-    const gapTextStamp = COVER_H * 0.078; // ~11cqw, matches the preview
-
-    // Anchor the title and stamp where they sit when there is NO description
-    // (the title + stamp group centred on the face). The description then sits
-    // in the gap between them without moving either — the title never shifts.
-    const anchorH = titlePx + gapTextStamp + sh;
-    const titleTop = (COVER_H - anchorH) / 2;
-    const titleBottom = titleTop + titlePx;
-    const stampY = titleBottom + gapTextStamp;
+    const L = layoutCover({
+      title: displayTitle,
+      description: displayDesc,
+      stampAspect: img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : undefined,
+      measure: canvasMeasure(ctx),
+    });
 
     ctx.fillStyle = ink;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
 
-    ctx.font = `400 ${titlePx}px ${TITLE_FONT}`;
-    ctx.fillText(displayTitle, COVER_W / 2, titleTop, COVER_W * 0.82);
+    // Tracking is added after every glyph, including the last, so shift right by half a
+    // step to keep the text optically centred.
+    const titleTrack = L.titlePx * TITLE_TRACK;
+    ctx.font = `400 ${L.titlePx}px ${TITLE_FONT}`;
+    ctx.letterSpacing = `${titleTrack}px`;
+    L.titleLines.forEach((line, i) => {
+      ctx.fillText(line, COVER_W / 2 + titleTrack / 2, L.titleTop + i * L.titlePx * TITLE_LEAD);
+    });
 
-    if (displayDesc) {
-      ctx.globalAlpha = 0.95;
-      ctx.font = `400 ${descPx}px ${DESC_FONT}`;
-      ctx.fillText(displayDesc, COVER_W / 2, titleBottom + gapTitleDesc, COVER_W * 0.82);
+    if (L.desc) {
+      const descTrack = L.descPx * DESC_TRACK;
+      ctx.globalAlpha = DESC_ALPHA;
+      ctx.font = `400 ${L.descPx}px ${DESC_FONT}`;
+      ctx.letterSpacing = `${descTrack}px`;
+      ctx.fillText(L.desc, COVER_W / 2 + descTrack / 2, L.descTop);
       ctx.globalAlpha = 1;
     }
+    ctx.letterSpacing = "0px";
 
-    ctx.drawImage(img, (COVER_W - sw) / 2, stampY, sw, sh);
+    ctx.drawImage(img, (COVER_W - L.stampW) / 2, L.stampTop, L.stampW, L.stampH);
   } else if (art) {
     const img = await loadImage(art);
     canvas.width = img.naturalWidth || COVER_W;
