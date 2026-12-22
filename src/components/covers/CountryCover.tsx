@@ -1,5 +1,44 @@
-import React from "react";
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
 import { getCountry, stampUrl, countryArtUrl, coverColors } from "@/lib/covers/countries";
+import {
+  COVER_W,
+  TITLE_TRACK,
+  DESC_TRACK,
+  TITLE_LEAD,
+  DESC_ALPHA,
+  layoutCover,
+  canvasMeasure,
+  estimateMeasure,
+  type MeasureText,
+} from "@/lib/covers/coverLayout";
+
+/** Cover units → container-query width units, so the preview scales with its box. */
+const cqw = (v: number) => `${(v / COVER_W) * 100}cqw`;
+
+/**
+ * Real text metrics once the cover fonts have loaded (a rough estimate until then, and
+ * on the server), so the preview lays out exactly like the print export.
+ */
+function useCoverMeasure(): MeasureText {
+  const [measure, setMeasure] = useState<MeasureText>(() => estimateMeasure);
+  useEffect(() => {
+    let cancelled = false;
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) return;
+    Promise.allSettled([
+      document.fonts.load("400 100px 'Aloja'"),
+      document.fonts.load("400 40px 'Gochi Hand'"),
+    ]).then(() => {
+      if (!cancelled) setMeasure(() => canvasMeasure(ctx));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return measure;
+}
 
 interface CountryCoverProps {
   /** country slug stored on the book */
@@ -42,9 +81,13 @@ export default function CountryCover({
 
   const displayTitle = (title || def?.name || "your trip").toUpperCase();
   const displayDesc = description.trim();
-  // Shrink the title for longer names so it stays on one line.
-  const tl = displayTitle.length;
-  const titleCqw = tl <= 6 ? 14 : tl <= 9 ? 11 : tl <= 12 ? 9 : 7.5;
+
+  const measure = useCoverMeasure();
+  const [stampAspect, setStampAspect] = useState<number | undefined>();
+  const L = useMemo(
+    () => layoutCover({ title: displayTitle, description: displayDesc, stampAspect, measure }),
+    [displayTitle, displayDesc, stampAspect, measure]
+  );
 
   let face: React.ReactNode;
 
@@ -63,66 +106,68 @@ export default function CountryCover({
           overflow: "hidden",
         }}
       >
-        {/* Title + description + stamp as one group, vertically centred on the face. */}
-        <div
+        {/* Positions and sizes come from the shared layout (same maths as the print export).
+            Tracking is added after every glyph, so a matching left padding keeps text centred. */}
+        {L.titleLines.map((line, i) => (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: cqw(L.titleTop + i * L.titlePx * TITLE_LEAD),
+              paddingLeft: cqw(L.titlePx * TITLE_TRACK),
+              fontFamily: TITLE_FONT,
+              fontWeight: 400,
+              fontSize: cqw(L.titlePx),
+              lineHeight: 1,
+              letterSpacing: `${TITLE_TRACK}em`,
+              color: ink,
+              textAlign: "center",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {line}
+          </div>
+        ))}
+        {L.desc && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: cqw(L.descTop),
+              paddingLeft: cqw(L.descPx * DESC_TRACK),
+              fontFamily: DESC_FONT,
+              fontSize: cqw(L.descPx),
+              lineHeight: 1,
+              letterSpacing: `${DESC_TRACK}em`,
+              color: ink,
+              opacity: DESC_ALPHA,
+              textAlign: "center",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {L.desc}
+          </div>
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={stamp}
+          alt={def ? `${def.name} stamp` : "stamp"}
+          onLoad={(e) => {
+            const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+            if (w && h) setStampAspect(w / h);
+          }}
           style={{
             position: "absolute",
-            inset: 0,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "11cqw",
-            padding: "0 6%",
+            left: cqw((COVER_W - L.stampW) / 2),
+            top: cqw(L.stampTop),
+            width: cqw(L.stampW),
+            height: cqw(L.stampH),
+            display: "block",
           }}
-        >
-          {/* Title wrapper keeps the title's position fixed regardless of the
-              description; the description is taken out of flow (absolute) so it
-              never re-centres the group or pulls the title toward the stamp. */}
-          <div style={{ position: "relative", display: "flex", justifyContent: "center", width: "100%" }}>
-            <div
-              style={{
-                fontFamily: TITLE_FONT,
-                fontWeight: 400,
-                fontSize: `${titleCqw}cqw`,
-                lineHeight: 1,
-                letterSpacing: "0.01em",
-                color: ink,
-                textAlign: "center",
-                textTransform: "uppercase",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {displayTitle}
-            </div>
-            {displayDesc && (
-              <div
-                style={{
-                  position: "absolute",
-                  top: "100%",
-                  left: "50%",
-                  transform: "translateX(-50%)",
-                  marginTop: "2cqw",
-                  width: "82cqw",
-                  fontFamily: DESC_FONT,
-                  fontSize: "3.7cqw",
-                  lineHeight: 1.2,
-                  color: ink,
-                  opacity: 0.95,
-                  textAlign: "center",
-                }}
-              >
-                {displayDesc}
-              </div>
-            )}
-          </div>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={stamp}
-            alt={def ? `${def.name} stamp` : "stamp"}
-            style={{ width: "38%", height: "auto", display: "block" }}
-          />
-        </div>
+        />
       </div>
     );
   } else if (art) {
