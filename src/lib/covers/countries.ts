@@ -56,6 +56,7 @@ export const COUNTRIES: CoverCountry[] = [
   { slug: "scuba", name: "Scuba", bg: "#1D4E54", ink: "#f3ead8", stamp: "scuba", category: "theme" },
   { slug: "northeast", name: "Northeast", bg: "#025F4C", ink: "#f3ead8", stamp: "northeast", category: "theme" },
   { slug: "nightlife", name: "Nightlife", bg: "#091F39", ink: "#f3ead8", stamp: "nightlife", category: "theme" },
+  { slug: "wedding", name: "Destination Wedding", bg: "#AC4040", ink: "#f3ead8", stamp: "wedding", category: "theme" },
 ];
 
 /** Curated background colours a user can pick to override a design's default. */
