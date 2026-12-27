@@ -546,27 +546,20 @@ export async function getBookByTripId(tripId: string): Promise<Book> {
 }
 
 /**
- * Renders the cover + back-cover PNGs and exports the book PDF. [partnerName] (from a B2B
- * coupon) co-brands the back cover as "atlaso x <partnerName>".
+ * Renders the cover + back-cover PNGs in the browser and uploads them for the print PDF, which the
+ * backend renders after payment. [partnerName] (from a B2B coupon) co-brands the back cover as
+ * "atlaso x <partnerName>". Fast: no PDF is rendered here.
  */
-export async function exportBook(book: Book, partnerName?: string | null): Promise<Book> {
-  let coverImageBase64: string | undefined;
-  let backImageBase64: string | undefined;
+export async function uploadCoverImages(book: Book, partnerName?: string | null): Promise<void> {
+  const coverImageBase64 = await renderCountryCoverPng(book.coverCountry, book.title, book.subtitle ?? "", book.coverPaletteId);
+  const backImageBase64 = await renderCoverBackPng(book.coverCountry, book.coverPaletteId, partnerName);
 
-  try {
-    coverImageBase64 = await renderCountryCoverPng(book.coverCountry, book.title, book.subtitle ?? "", book.coverPaletteId);
-    backImageBase64 = await renderCoverBackPng(book.coverCountry, book.coverPaletteId, partnerName);
-  } catch {
-    // Fall through — backend will use plain text cover
-  }
-
-  const res = await apiFetch(`${BASE}/books/${book.id}/export`, {
+  const res = await apiFetch(`${BASE}/books/${book.id}/cover-images`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ coverImageBase64: coverImageBase64 ?? null, backImageBase64: backImageBase64 ?? null }),
+    body: JSON.stringify({ coverImageBase64, backImageBase64 }),
   });
   if (!res.ok) throw new Error(await res.text());
-  return res.json();
 }
 
 export function getBookPdfUrl(bookId: string): string {

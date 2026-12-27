@@ -3,7 +3,7 @@
 import { BOOK_PRICE_INR, BOOK_LIST_PRICE_INR, LAUNCH_OFFER_ACTIVE, LAUNCH_OFFER_ENDS_LABEL, ORDERS_PAUSED, ORDERS_PAUSED_MESSAGE } from "@/lib/site";
 import { use, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getBook, getBookByTripId, exportBook, type Book } from "@/lib/api";
+import { getBook, getBookByTripId, type Book } from "@/lib/api";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import FullPageLoader from "@/components/FullPageLoader";
 import FlowTopbar from "@/components/layout/FlowTopbar";
@@ -41,10 +41,7 @@ export default function OrderPage({ params }: { params: Promise<{ tripId: string
     // Re-entering from the account page carries no ?bookId, so fall back to the
     // trip's latest book (same as the preview page) — otherwise the cover and
     // details render as an empty fallback.
-    (bookId ? getBook(bookId) : getBookByTripId(tripId)).then((b) => {
-      setBook(b);
-      if (b.status !== "PDF_READY") exportBook(b).then(setBook).catch(() => {});
-    }).catch(() => {});
+    (bookId ? getBook(bookId) : getBookByTripId(tripId)).then(setBook).catch(() => {});
   }, [bookId, tripId]);
 
   if (!ready) return <FullPageLoader />;

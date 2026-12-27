@@ -3,7 +3,7 @@
 import { BOOK_PRICE_INR, BOOK_LIST_PRICE_INR, LAUNCH_OFFER_ACTIVE, LAUNCH_OFFER_ENDS_LABEL, ORDERS_PAUSED, ORDERS_PAUSED_MESSAGE } from "@/lib/site";
 import { use, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getBook, getBookByTripId, getMe, createRazorpayOrder, verifyRazorpayPayment, validateCoupon, exportBook, type Book, type User, type CouponPreview } from "@/lib/api";
+import { getBook, getBookByTripId, getMe, createRazorpayOrder, verifyRazorpayPayment, validateCoupon, uploadCoverImages, type Book, type User, type CouponPreview } from "@/lib/api";
 import { loadRazorpayScript } from "@/lib/razorpay";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import FullPageLoader from "@/components/FullPageLoader";
@@ -174,13 +174,11 @@ export default function CheckoutPage({ params }: { params: Promise<{ tripId: str
       phone: `+91${phone}`,
     };
     try {
-      // Guarantee the fulfilment PDF is current before the order is recorded. The order
-      // page only re-exports when the book isn't already PDF_READY, so a book that went
-      // stale — edited since its last export, or rendered by an older backend — would
-      // otherwise be purchased as-is. Re-exporting here (cover is client-rendered) closes
-      // that gap for every purchase; if it fails we abort rather than charge for a stale book.
+      // Upload the cover images for the print PDF, which the backend renders after payment (the
+      // book is locked once ordered, so it prints exactly what was bought). If the upload fails we
+      // abort rather than charge for a book we can't print with its cover.
       // A partner (B2B) coupon co-brands the back cover: "atlaso x <partner>".
-      if (book) setBook(await exportBook(book, coupon?.partnerName));
+      if (book) await uploadCoverImages(book, coupon?.partnerName);
 
       // 100%-off coupon: no payment. create-order records the order server-side and returns
       // { free: true }; skip Razorpay entirely and go straight to the confirmation page.
