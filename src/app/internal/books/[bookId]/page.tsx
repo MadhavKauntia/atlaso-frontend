@@ -36,6 +36,16 @@ function readAdminKey(): string | null {
   try { return sessionStorage.getItem(KEY_STORAGE); } catch { return null; }
 }
 
+async function fetchPreview(bookId: string): Promise<BookPreview> {
+  const key = readAdminKey();
+  if (!key) throw new Error("Open this page from the admin panel.");
+  const res = await fetch(`${API}/books/${bookId}`, { headers: { "X-Admin-Key": key } });
+  if (res.status === 401) throw new Error("Your admin session has expired. Open this page from the admin panel again.");
+  if (res.status === 404) throw new Error("Book not found.");
+  if (!res.ok) throw new Error("Couldn't load this book.");
+  return res.json();
+}
+
 export default function InternalBookPage({ params }: { params: Promise<{ bookId: string }> }) {
   const { bookId } = use(params);
   const [data, setData] = useState<BookPreview | null>(null);
@@ -49,15 +59,15 @@ export default function InternalBookPage({ params }: { params: Promise<{ bookId:
   const thumbRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   useEffect(() => {
-    (async () => {
-      const key = readAdminKey();
-      if (!key) throw new Error("Open this page from the admin panel.");
-      const res = await fetch(`${API}/books/${bookId}`, { headers: { "X-Admin-Key": key } });
-      if (res.status === 401) throw new Error("Your admin session has expired. Open this page from the admin panel again.");
-      if (res.status === 404) throw new Error("Book not found.");
-      if (!res.ok) throw new Error("Couldn't load this book.");
-      setData(await res.json());
-    })().catch((e: unknown) => setError(e instanceof Error ? e.message : "Couldn't load this book."));
+    fetchPreview(bookId).then(setData).catch((e: unknown) => setError(e instanceof Error ? e.message : "Couldn't load this book."));
+  }, [bookId]);
+
+  // A full image failed (e.g. its 1h presigned URL expired): reload for fresh URLs, at most every 30s.
+  const lastRefresh = useRef(0);
+  const refreshUrls = useCallback(() => {
+    if (Date.now() - lastRefresh.current < 30_000) return;
+    lastRefresh.current = Date.now();
+    fetchPreview(bookId).then(setData).catch(() => {});
   }, [bookId]);
 
   // Same lookups the customer preview builds: full-size URLs for the spread, small ones for the rail,
@@ -167,7 +177,7 @@ export default function InternalBookPage({ params }: { params: Promise<{ bookId:
                       isCover={idx === 0}
                       isFirstInterior={idx === 1}
                       book={book}
-                      renderPage={(p) => <PageRenderer page={p} tripId={tripId} photoUrls={photoUrls} photoDims={photoDims} readOnly />}
+                      renderPage={(p) => <PageRenderer page={p} tripId={tripId} photoUrls={photoUrls} thumbUrls={thumbUrls} onImageError={refreshUrls} photoDims={photoDims} readOnly />}
                     />
                   </div>
                 );

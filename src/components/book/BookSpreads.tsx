@@ -257,13 +257,17 @@ export function BlankPage() {
 }
 
 export function PageRenderer({
-  page, tripId, photoUrls, photoDims, readOnly = false,
+  page, tripId, photoUrls, thumbUrls, onImageError, photoDims, readOnly = false,
   onOffsetSaved = noop, onZoomSaved = noop, onRotationSaved = noop, onReplace = noop, onChangeLayout = noop,
   unusedCount = 0, busy = false, onSwapStart = noop, swapFrom = null, swapTarget = null, persistEdit = noPersist, resyncVersion = 0,
 }: {
   page: PageData;
   tripId: string;
   photoUrls: Record<string, string>;
+  /** Small variants, shown instantly while the full image downloads (and kept if it fails). */
+  thumbUrls?: Record<string, string>;
+  /** A full image failed to load: the owner should fetch fresh image URLs (they're presigned, 1h). */
+  onImageError?: () => void;
   photoDims: Record<string, { width: number; height: number }>;
   /** Render the page exactly as the customer sees it, with every editing control and gesture off. */
   readOnly?: boolean;
@@ -293,7 +297,7 @@ export function PageRenderer({
           // resyncVersion in the key remounts slots after a reload, so their local framing state
           // is rebuilt from the server rather than keeping an edit that failed to save.
           key={`${slot.photoId}:${resyncVersion}`}
-          slot={slot} tripId={tripId} photoUrls={photoUrls} photoDim={photoDims[slot.photoId]} pageId={page.id} index={i}
+          slot={slot} tripId={tripId} photoUrls={photoUrls} thumbUrls={thumbUrls} onImageError={onImageError} photoDim={photoDims[slot.photoId]} pageId={page.id} index={i}
           readOnly={readOnly}
           persistEdit={persistEdit}
           onOffsetSaved={onOffsetSaved} onZoomSaved={onZoomSaved} onRotationSaved={onRotationSaved} onReplace={onReplace}
@@ -416,8 +420,8 @@ function LayoutControl({ visible, open, busy, currentLayout, currentCount, unuse
   );
 }
 
-function SlotRenderer({ slot, tripId, photoUrls, photoDim, pageId, index, readOnly, persistEdit, onOffsetSaved, onZoomSaved, onRotationSaved, onReplace, onSwapStart, swapActive, isSwapSource, isSwapTarget }: {
-  slot: PhotoSlot; tripId: string; photoUrls: Record<string, string>; photoDim?: { width: number; height: number }; pageId: string; index: number;
+function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoDim, pageId, index, readOnly, persistEdit, onOffsetSaved, onZoomSaved, onRotationSaved, onReplace, onSwapStart, swapActive, isSwapSource, isSwapTarget }: {
+  slot: PhotoSlot; tripId: string; photoUrls: Record<string, string>; thumbUrls?: Record<string, string>; onImageError?: () => void; photoDim?: { width: number; height: number }; pageId: string; index: number;
   readOnly: boolean;
   persistEdit: PersistEdit;
   onOffsetSaved: (pageId: string, slotIndex: number, offsetX: number, offsetY: number) => void;
@@ -455,6 +459,22 @@ function SlotRenderer({ slot, tripId, photoUrls, photoDim, pageId, index, readOn
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [loaded, setLoaded] = useState(false);
   const [hover, setHover] = useState(false);
+  // Full-size image: ~1 MB straight from S3, so it can be slow or fail (network blip, or its presigned
+  // URL expired). The thumbnail shows until it arrives, and stays if it fails, instead of an endless shimmer.
+  const src = photoUrls[slot.photoId] ?? getPhotoImageUrl(tripId, slot.photoId);
+  const thumb = thumbUrls?.[slot.photoId];
+  // Failure is tracked per URL, so a fresh URL (after the owner refetched) gets a clean attempt.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const failed = failedSrc === src;
+  const askedForFreshUrls = useRef(false);
+  const handleImgError = () => {
+    setFailedSrc(src);
+    if (!askedForFreshUrls.current) {
+      askedForFreshUrls.current = true;
+      onImageError?.();
+    }
+  };
+  const showFull = loaded && !failed;
 
   const pw = photoDim?.width ?? 0;
   const ph = photoDim?.height ?? 0;
@@ -579,7 +599,7 @@ function SlotRenderer({ slot, tripId, photoUrls, photoDim, pageId, index, readOn
       width: cssW, height: cssH, maxWidth: "none", maxHeight: "none",
       left: fcx - cssW / 2, top: fcy - cssH / 2,
       transform: `rotate(${norm}deg)`, transformOrigin: "center center",
-      pointerEvents: "none", opacity: loaded ? 1 : 0,
+      pointerEvents: "none", opacity: showFull ? 1 : 0,
       // Transition size + rotation (not left/top, which would lag the pan drag).
       transition: "opacity 0.2s ease, width 0.25s ease, height 0.25s ease, transform 0.25s ease",
     };
@@ -591,7 +611,7 @@ function SlotRenderer({ slot, tripId, photoUrls, photoDim, pageId, index, readOn
       objectPosition: `${displayOffset.x * 100}% ${displayOffset.y * 100}%`,
       transform: `scale(${zoom})`,
       transformOrigin: `${displayOffset.x * 100}% ${displayOffset.y * 100}%`,
-      pointerEvents: "none", opacity: loaded ? 1 : 0,
+      pointerEvents: "none", opacity: showFull ? 1 : 0,
       transition: "opacity 0.2s ease, transform 0.25s ease",
     };
   }
@@ -625,14 +645,18 @@ function SlotRenderer({ slot, tripId, photoUrls, photoDim, pageId, index, readOn
         userSelect: "none",
       }}
     >
-      {!loaded && <div style={{ position: "absolute", inset: 0, background: "var(--sb-panel-2)" }} className="shimmer" />}
+      {!showFull && (thumb
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={thumb} alt="" aria-hidden draggable={false} style={{ ...imgStyle, opacity: 1, transition: "none" }} />
+        : <div style={{ position: "absolute", inset: 0, background: "var(--sb-panel-2)" }} className="shimmer" />)}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         ref={imgRef}
-        src={photoUrls[slot.photoId] ?? getPhotoImageUrl(tripId, slot.photoId)}
+        src={src}
         alt={slot.caption ?? `Photo ${index + 1}`}
         draggable={false}
-        onLoad={() => setLoaded(true)}
+        onLoad={() => { setLoaded(true); setFailedSrc(null); }}
+        onError={handleImgError}
         style={imgStyle}
       />
       {slot.caption && (

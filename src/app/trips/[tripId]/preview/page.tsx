@@ -165,6 +165,15 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
     getPhotos(tripId).then(setPhotos).catch(() => {});
   }, [ready, tripId]);
 
+  // A full image failed (network blip, or its 1h presigned URL expired in a long session): refetch the
+  // photos for fresh URLs. Throttled, since every slot on a stale spread reports at once.
+  const lastPhotoRefresh = useRef(0);
+  const refreshPhotoUrls = useCallback(() => {
+    if (Date.now() - lastPhotoRefresh.current < 30_000) return;
+    lastPhotoRefresh.current = Date.now();
+    getPhotos(tripId).then(setPhotos).catch(() => {});
+  }, [tripId]);
+
   // Grow the mounted window around the current spread (preload prev + next).
   useEffect(() => {
     setMounted((prev) => {
@@ -770,7 +779,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
                       isCover={isCoverSpread}
                       isFirstInterior={isFirstInterior}
                       book={book}
-                      renderPage={(p) => <PageRenderer page={p} tripId={tripId} photoUrls={photoUrls} onOffsetSaved={handleOffsetSaved} onZoomSaved={handleZoomSaved} onRotationSaved={handleRotationSaved} onReplace={openPicker} photoDims={photoDims} onChangeLayout={handleChangeLayout} unusedCount={unusedCount} busy={layoutBusy === p.id} onSwapStart={handleSwapStart} swapFrom={swapFrom} swapTarget={swapTarget} persistEdit={persistEdit} resyncVersion={resyncVersion} />}
+                      renderPage={(p) => <PageRenderer page={p} tripId={tripId} photoUrls={photoUrls} thumbUrls={thumbUrls} onImageError={refreshPhotoUrls} onOffsetSaved={handleOffsetSaved} onZoomSaved={handleZoomSaved} onRotationSaved={handleRotationSaved} onReplace={openPicker} photoDims={photoDims} onChangeLayout={handleChangeLayout} unusedCount={unusedCount} busy={layoutBusy === p.id} onSwapStart={handleSwapStart} swapFrom={swapFrom} swapTarget={swapTarget} persistEdit={persistEdit} resyncVersion={resyncVersion} />}
                     />
                   </div>
                 );
