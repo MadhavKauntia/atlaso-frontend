@@ -636,7 +636,7 @@ export default function CoverPage({ params }: { params: Promise<{ tripId: string
               title={title}
               description={description}
               bg={bgColor}
-              style={{ width: 320, transform: "rotate(-2deg)" }}
+              style={{ width: "var(--cover-preview-w, 320px)", maxWidth: "100%", transform: "rotate(-2deg)" }}
             />
             <div style={{ marginTop: 24, fontSize: 13, color: "var(--sb-muted-2)", textAlign: "center" }}>
               {country ? "live preview · updates as you choose" : "pick a design to preview it"}

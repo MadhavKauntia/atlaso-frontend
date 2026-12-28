@@ -57,14 +57,23 @@
   align-self: stretch;
 }
 .flow-cover-preview-pin {
+  /* Pinned exactly where it starts on the page (topbar ~67px + the grid's 40px top padding), so it
+     never moves at all as the controls scroll. The height leaves 88px free at the
+     bottom: that's the grid + page bottom padding, so the pin never runs past the end of its
+     column (which would push it up under the topbar at the bottom of the page), and it also
+     keeps the book clear of the fixed "continue" button. */
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: 107px;
+  height: calc(100vh - 107px - 88px);
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding-bottom: 150px;
+  padding: 12px 0;
+  /* Cover width: 320px when there's room, shrinking on short windows so the whole book (plus the
+     caption and spec card below it, ~150px) always fits: 0.707 is the cover's aspect ratio. */
+  --cover-preview-w: clamp(180px, calc((100vh - 107px - 88px - 24px - 150px) * 0.707), 320px);
 }
 
 .flow-preview-grid {
@@ -108,7 +117,8 @@
   .flow-cover-preview-pin {
     position: static;
     height: auto;
-    padding-bottom: 0;
+    padding: 0;
+    --cover-preview-w: 320px;
   }
 
   .flow-preview-grid {
