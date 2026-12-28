@@ -574,7 +574,9 @@ function SlotRenderer({ slot, tripId, photoUrls, photoDim, pageId, index, readOn
     const fcy = (box.h - drawH) * displayOffset.y + drawH / 2;
     imgStyle = {
       position: "absolute", display: "block", objectFit: "fill",
-      width: cssW, height: cssH,
+      // The pre-rotation box is usually wider than the slot; Tailwind's base `img { max-width: 100% }`
+      // would squash it to the slot width, distorting and shifting the photo away from the PDF.
+      width: cssW, height: cssH, maxWidth: "none", maxHeight: "none",
       left: fcx - cssW / 2, top: fcy - cssH / 2,
       transform: `rotate(${norm}deg)`, transformOrigin: "center center",
       pointerEvents: "none", opacity: loaded ? 1 : 0,
