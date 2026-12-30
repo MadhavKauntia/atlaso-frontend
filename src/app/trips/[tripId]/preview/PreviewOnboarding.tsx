@@ -70,6 +70,13 @@ const STEPS: { key: StepKey; title: string; body: string }[] = [
 // The left panel (and so the rearrange tip) is hidden at phone widths; mirrors globals.css.
 const RAIL_VISIBLE_QUERY = "(min-width: 769px)";
 
+// The tour opens with just the essentials (people skip long tours); the rest sit behind "More tips".
+// Touch devices can't drag to reframe or Move-swap (mouse gestures), so they get zoom instead and
+// never see those two tips.
+const CORE_STEPS: readonly StepKey[] = ["layout", "replace", "reposition"];
+const CORE_STEPS_TOUCH: readonly StepKey[] = ["layout", "replace", "zoom"];
+const MOUSE_ONLY: ReadonlySet<StepKey> = new Set<StepKey>(["reposition", "swap"]);
+
 const CARD_W = 288;
 const CARD_H_EST = 176;
 const PAD = 8; // spotlight padding around the target
@@ -120,12 +127,21 @@ export default function PreviewOnboarding({ onClose, includeSwapPages, includeRe
   /** The book has at least two draggable spreads. Also needs the left panel on screen. */
   includeRearrange: boolean;
 }) {
-  // Decided once when the tour opens, so the step count can't change mid-tour.
-  const [steps] = useState(() => STEPS.filter((s) =>
-    s.key === "swap-pages" ? includeSwapPages
-    : s.key === "rearrange" ? includeRearrange && window.matchMedia(RAIL_VISIBLE_QUERY).matches
-    : true
-  ));
+  // Decided once when the tour opens, so the step lists can't change mid-tour. Core tips come first.
+  const [{ allSteps, coreCount }] = useState(() => {
+    const touch = !window.matchMedia("(hover: hover)").matches;
+    const core = touch ? CORE_STEPS_TOUCH : CORE_STEPS;
+    const available = STEPS.filter((s) =>
+      s.key === "swap-pages" ? includeSwapPages
+      : s.key === "rearrange" ? includeRearrange && window.matchMedia(RAIL_VISIBLE_QUERY).matches
+      : !(touch && MOUSE_ONLY.has(s.key))
+    );
+    const coreSteps = available.filter((s) => core.includes(s.key));
+    return { allSteps: [...coreSteps, ...available.filter((s) => !core.includes(s.key))], coreCount: coreSteps.length };
+  });
+  const [showAll, setShowAll] = useState(false);
+  const steps = showAll ? allSteps : allSteps.slice(0, coreCount);
+  const hasMoreTips = !showAll && allSteps.length > coreCount;
   const [step, setStep] = useState(0);
   const [spot, setSpot] = useState<Rect | null>(null);
   const rafRef = useRef<number>(0);
@@ -191,6 +207,7 @@ export default function PreviewOnboarding({ onClose, includeSwapPages, includeRe
   }, [isLast, onClose, steps.length]);
 
   const next = () => (isLast ? onClose() : setStep((s) => s + 1));
+  const moreTips = () => { setShowAll(true); setStep((s) => s + 1); };
 
   const card = spot
     ? placeCard(spot)
@@ -320,22 +337,42 @@ export default function PreviewOnboarding({ onClose, includeSwapPages, includeRe
           </div>
         </div>
 
-        <button
-          onClick={onClose}
-          style={{
-            marginTop: 12,
-            background: "transparent",
-            border: "none",
-            color: "#7c7267",
-            fontSize: 12,
-            fontWeight: 700,
-            cursor: "pointer",
-            padding: 0,
-            fontFamily: "var(--font-dm-sans)",
-          }}
-        >
-          Skip tour
-        </button>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12 }}>
+          <button
+            onClick={onClose}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "#7c7267",
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: "pointer",
+              padding: 0,
+              fontFamily: "var(--font-dm-sans)",
+            }}
+          >
+            Skip tour
+          </button>
+          {/* The short tour ends here; the rest of the tips are opt-in. */}
+          {isLast && hasMoreTips && (
+            <button
+              onClick={moreTips}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "var(--sb-gold)",
+                fontSize: 12,
+                fontWeight: 800,
+                cursor: "pointer",
+                padding: 0,
+                fontFamily: "var(--font-dm-sans)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              More tips →
+            </button>
+          )}
+        </div>
       </div>
 
       <style>{`

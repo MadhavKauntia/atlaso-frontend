@@ -19,6 +19,10 @@ import type { PendingCard } from "@/lib/upload/pipeline";
 import { isPhoneBrowser } from "@/lib/device";
 
 const ONBOARDING_KEY = "atlaso_preview_onboarded";
+// Set once the idle "change the layout" nudge has been shown, so it never repeats.
+const LAYOUT_NUDGE_KEY = "atlaso_preview_layout_nudged";
+const LAYOUT_NUDGE_AFTER_MS = 20_000;
+const LAYOUT_NUDGE_FOR_MS = 12_000;
 
 
 const EDIT_SAVE_ATTEMPTS = 3;
@@ -293,6 +297,40 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   // Spreads are derived here (not after the loading returns) so the rail drag handlers can use them.
   const spreads = useMemo(() => buildSpreads(book?.pages ?? []), [book?.pages]);
   const pairs = useMemo(() => pairRange(spreads), [spreads]);
+
+  // Idle nudge: someone who hasn't touched a photo or a Layout button 20s into a spread (after the
+  // tour) probably hasn't realised the book is editable, so pulse that spread's Layout button once.
+  // Any press on a slot or Layout button counts as found-it and cancels/hides the nudge for good.
+  const interacted = useRef(false);
+  const [nudgePageId, setNudgePageId] = useState<string | null>(null);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.('[data-slot], [data-onboard="layout"]')) {
+        interacted.current = true;
+        setNudgePageId(null);
+      }
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, []);
+  useEffect(() => {
+    if (!book || showOnboarding || interacted.current) return;
+    try { if (localStorage.getItem(LAYOUT_NUDGE_KEY)) return; } catch { return; }
+    const target = spreads[currentSpread]?.find((p) => p.slots.length > 0);
+    if (!target) return; // the cover spread has nothing to nudge
+    const show = setTimeout(() => {
+      if (interacted.current) return;
+      setNudgePageId(target.id);
+      try { localStorage.setItem(LAYOUT_NUDGE_KEY, "1"); } catch {}
+    }, LAYOUT_NUDGE_AFTER_MS);
+    return () => clearTimeout(show);
+  }, [book, showOnboarding, spreads, currentSpread]);
+  useEffect(() => {
+    if (!nudgePageId) return;
+    const hide = setTimeout(() => setNudgePageId(null), LAYOUT_NUDGE_FOR_MS);
+    return () => clearTimeout(hide);
+  }, [nudgePageId]);
   const loadedBookId = book?.id;
 
   // Apply a new full page order optimistically, then save it. Every page-order change (rail drag
@@ -671,22 +709,24 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
           {book.title}
           {pages.length > 0 && <span style={{ color: "var(--sb-muted)", fontWeight: 700 }}>, {pages.length} pages.</span>}
         </h1>
-        <p style={{ fontSize: 14, color: "var(--sb-muted)", fontFamily: "var(--font-dm-sans)" }}>
-          Drag a photo to reframe it, grab <strong style={{ color: "var(--sb-cream)", fontWeight: 700 }}>⠿ Move</strong> to swap two photos, hit <strong style={{ color: "var(--sb-cream)", fontWeight: 700 }}>Replace</strong> to pick another, or <strong style={{ color: "var(--sb-cream)", fontWeight: 700 }}>Layout</strong> to rearrange the page.
+        <p style={{ fontSize: 15, color: "var(--sb-cream)", fontFamily: "var(--font-dm-sans)", fontWeight: 600, margin: "4px auto 0", maxWidth: 620 }}>
+          Everything here is editable: change any page&apos;s{" "}
+          <strong style={{ color: "var(--sb-gold)", fontWeight: 800 }}>▦ Layout</strong>,{" "}
+          <strong style={{ color: "var(--sb-gold)", fontWeight: 800 }}>⇄ Replace</strong> a photo, or reframe any shot.
         </p>
         <button
           onClick={startOnboarding}
           style={{
-            marginTop: 12, display: "inline-flex", alignItems: "center", gap: 6,
-            padding: "6px 14px", background: "transparent", border: "1px solid #5a5249",
-            borderRadius: 999, cursor: "pointer", fontSize: 12, fontWeight: 700,
-            color: "var(--sb-muted)", fontFamily: "var(--font-dm-sans)",
-            transition: "color 0.15s, border-color 0.15s",
+            marginTop: 14, display: "inline-flex", alignItems: "center", gap: 8,
+            padding: "9px 18px", background: "var(--sb-gold)", border: "none",
+            borderRadius: 999, cursor: "pointer", fontSize: 13, fontWeight: 800,
+            color: "var(--sb-bg-deep)", fontFamily: "var(--font-bricolage)",
+            boxShadow: "0 6px 18px rgba(0,0,0,0.3)", transition: "transform 0.15s",
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.color = "var(--sb-cream)"; e.currentTarget.style.borderColor = "var(--sb-gold)"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.color = "var(--sb-muted)"; e.currentTarget.style.borderColor = "#5a5249"; }}
+          onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-1px)"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.transform = "none"; }}
         >
-          Show me how it works
+          ✎ Show me how to edit
         </button>
       </div>
 
@@ -779,7 +819,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
                       isCover={isCoverSpread}
                       isFirstInterior={isFirstInterior}
                       book={book}
-                      renderPage={(p) => <PageRenderer page={p} tripId={tripId} photoUrls={photoUrls} thumbUrls={thumbUrls} onImageError={refreshPhotoUrls} onOffsetSaved={handleOffsetSaved} onZoomSaved={handleZoomSaved} onRotationSaved={handleRotationSaved} onReplace={openPicker} photoDims={photoDims} onChangeLayout={handleChangeLayout} unusedCount={unusedCount} busy={layoutBusy === p.id} onSwapStart={handleSwapStart} swapFrom={swapFrom} swapTarget={swapTarget} persistEdit={persistEdit} resyncVersion={resyncVersion} />}
+                      renderPage={(p) => <PageRenderer page={p} tripId={tripId} photoUrls={photoUrls} thumbUrls={thumbUrls} onImageError={refreshPhotoUrls} onOffsetSaved={handleOffsetSaved} onZoomSaved={handleZoomSaved} onRotationSaved={handleRotationSaved} onReplace={openPicker} photoDims={photoDims} nudgeLayout={nudgePageId === p.id} onChangeLayout={handleChangeLayout} unusedCount={unusedCount} busy={layoutBusy === p.id} onSwapStart={handleSwapStart} swapFrom={swapFrom} swapTarget={swapTarget} persistEdit={persistEdit} resyncVersion={resyncVersion} />}
                     />
                   </div>
                 );

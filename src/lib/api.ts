@@ -445,9 +445,13 @@ export async function getPhotos(tripId: string): Promise<Photo[]> {
   return res.json();
 }
 
-export function getPhotoImageUrl(tripId: string, photoId: string): string {
-  if (IS_MOCK) return mockPhotoUrl(photoId);
-  return `${BASE}/trips/${tripId}/photos/${photoId}/image`;
+/**
+ * Fallback image URL for a photo whose presigned URL hasn't arrived yet. Only mock mode has one: the
+ * real backend's /photos/{id}/image needs an auth header, which an <img> request can't send, so it
+ * always answered 403. Callers render their placeholder until the photos list provides the URL.
+ */
+export function getPhotoImageUrl(tripId: string, photoId: string): string | undefined {
+  return IS_MOCK ? mockPhotoUrl(photoId) : undefined;
 }
 
 export async function rotatePhoto(tripId: string, photoId: string, degrees = 90): Promise<Photo> {

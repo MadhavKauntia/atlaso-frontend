@@ -3,7 +3,7 @@
 // The book's spreads and pages as the customer preview draws them. Shared by the customer preview
 // (editable) and the read-only internal book view, so both always render a book identically.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react";
 import { getPhotoImageUrl, updateSlotOffset, updateSlotRotation, updateSlotZoom, type Book, type PageData, type PhotoSlot } from "@/lib/api";
 import { activeLayoutId, LAYOUT_OPTIONS, type LayoutRect } from "@/lib/layouts";
 import CountryCover from "@/components/covers/CountryCover";
@@ -232,7 +232,7 @@ export function ThumbHalf({ page, tripId, photoUrls }: { page: PageData | undefi
   const firstSlot = page.slots?.[0];
   if (!firstSlot) return <div style={{ flex: 1, background: "var(--sb-panel-2)" }} />;
   return (
-    <div style={{ flex: 1, overflow: "hidden", position: "relative" }}>
+    <div style={{ flex: 1, overflow: "hidden", position: "relative", background: "var(--sb-panel-2)" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={photoUrls[firstSlot.photoId] ?? getPhotoImageUrl(tripId, firstSlot.photoId)}
@@ -260,6 +260,7 @@ export function PageRenderer({
   page, tripId, photoUrls, thumbUrls, onImageError, photoDims, readOnly = false,
   onOffsetSaved = noop, onZoomSaved = noop, onRotationSaved = noop, onReplace = noop, onChangeLayout = noop,
   unusedCount = 0, busy = false, onSwapStart = noop, swapFrom = null, swapTarget = null, persistEdit = noPersist, resyncVersion = 0,
+  nudgeLayout = false,
 }: {
   page: PageData;
   tripId: string;
@@ -283,6 +284,8 @@ export function PageRenderer({
   swapTarget?: { pageId: string; index: number } | null;
   persistEdit?: PersistEdit;
   resyncVersion?: number;
+  /** Pulse this page's Layout button with a hint (idle nudge). */
+  nudgeLayout?: boolean;
 }) {
   const [hover, setHover] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -314,6 +317,7 @@ export function PageRenderer({
         currentLayout={page.layout}
         currentCount={page.slots.length}
         unusedCount={unusedCount}
+        nudge={nudgeLayout}
         onToggle={() => setPickerOpen((o) => !o)}
         onPick={(layout) => { setPickerOpen(false); onChangeLayout(page.id, layout); }}
       />}
@@ -347,7 +351,24 @@ function LayoutDiagram({ rects, active }: { rects: LayoutRect[]; active: boolean
 }
 
 /** Hover-revealed "Layout" button + popover of layout options, anchored to a page's top-left. */
-function LayoutControl({ visible, open, busy, currentLayout, currentCount, unusedCount, onToggle, onPick }: {
+/**
+ * False on touch-only devices (phones/tablets): nothing there hovers, so hover-revealed edit
+ * controls would never appear. Callers show those controls at all times instead.
+ */
+function subscribeHover(onChange: () => void) {
+  const mq = window.matchMedia("(hover: hover)");
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+export function useCanHover(): boolean {
+  return useSyncExternalStore(subscribeHover, () => window.matchMedia("(hover: hover)").matches, () => true);
+}
+
+/** Opacity for the primary edit buttons (Layout, Replace): always on screen so people know the page
+ *  is editable, dimmed until hovered on desktop, full strength on touch. */
+const primaryOpacity = (hovered: boolean, canHover: boolean) => (hovered || !canHover ? 1 : 0.6);
+
+function LayoutControl({ visible, open, busy, currentLayout, currentCount, unusedCount, onToggle, onPick, nudge = false }: {
   visible: boolean;
   open: boolean;
   busy: boolean;
@@ -356,8 +377,11 @@ function LayoutControl({ visible, open, busy, currentLayout, currentCount, unuse
   unusedCount: number;
   onToggle: () => void;
   onPick: (layout: string) => void;
+  /** Pulse the button with a hint bubble (idle nudge for people who haven't edited yet). */
+  nudge?: boolean;
 }) {
   const activeId = activeLayoutId(currentLayout);
+  const canHover = useCanHover();
   return (
     // Stop mousedown from reaching the slot drag layer underneath.
     <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", top: 6, left: 6, zIndex: 5 }}>
@@ -373,12 +397,22 @@ function LayoutControl({ visible, open, busy, currentLayout, currentCount, unuse
           border: "none", borderRadius: 999, cursor: "pointer",
           fontFamily: "var(--font-bricolage)",
           boxShadow: "0 2px 6px rgba(0,0,0,0.35)",
-          opacity: visible ? 1 : 0, transition: "opacity 0.15s",
-          pointerEvents: visible ? "auto" : "none",
+          opacity: primaryOpacity(visible || nudge, canHover), transition: "opacity 0.15s",
         }}
+        className={nudge ? "layout-nudge" : undefined}
       >
         ▦ Layout
       </button>
+      {nudge && !open && (
+        <div role="tooltip" style={{
+          position: "absolute", top: "calc(100% + 8px)", left: 0, zIndex: 7, width: 190,
+          padding: "8px 10px", borderRadius: 10, background: "var(--sb-gold)", color: "var(--sb-bg-deep)",
+          fontSize: 12, fontWeight: 700, lineHeight: 1.35, fontFamily: "var(--font-dm-sans)",
+          boxShadow: "0 10px 24px rgba(0,0,0,0.4)", pointerEvents: "none",
+        }}>
+          {canHover ? "Click" : "Tap"} to change this page&apos;s layout: fit more photos, or go full-page.
+        </div>
+      )}
       {open && (
         <div style={{
           position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 7,
@@ -459,6 +493,7 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [loaded, setLoaded] = useState(false);
   const [hover, setHover] = useState(false);
+  const canHover = useCanHover();
   // Full-size image: ~1 MB straight from S3, so it can be slow or fail (network blip, or its presigned
   // URL expired). The thumbnail shows until it arrives, and stays if it fails, instead of an endless shimmer.
   const src = photoUrls[slot.photoId] ?? getPhotoImageUrl(tripId, slot.photoId);
@@ -649,7 +684,9 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={thumb} alt="" aria-hidden draggable={false} style={{ ...imgStyle, opacity: 1, transition: "none" }} />
         : <div style={{ position: "absolute", inset: 0, background: "var(--sb-panel-2)" }} className="shimmer" />)}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {/* No URL yet (photos list still loading): the thumbnail/shimmer above stands in. */}
+      {src && (
+      // eslint-disable-next-line @next/next/no-img-element
       <img
         ref={imgRef}
         src={src}
@@ -659,6 +696,7 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
         onError={handleImgError}
         style={imgStyle}
       />
+      )}
       {slot.caption && (
         <div style={{
           position: "absolute", bottom: 2, left: 2, right: 2,
@@ -683,14 +721,15 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
           border: "none", borderRadius: 999, cursor: "pointer",
           fontFamily: "var(--font-bricolage)",
           boxShadow: "0 2px 6px rgba(0,0,0,0.35)",
-          opacity: hover ? 1 : 0, transition: "opacity 0.15s",
-          pointerEvents: hover ? "auto" : "none",
+          opacity: swapActive ? 0 : primaryOpacity(hover, canHover), transition: "opacity 0.15s",
+          pointerEvents: swapActive ? "none" : "auto",
         }}
       >
-        ⇄ Replace
+        {compactControls ? "⇄" : "⇄ Replace"}
       </button>
-      {/* Drag handle — grab it to move this photo onto another slot to swap them. */}
-      <button
+      {/* Drag handle — grab it to move this photo onto another slot to swap them. Mouse-drag only,
+          so it isn't offered on touch devices. */}
+      {canHover && <button
         data-onboard={index === 0 ? "swap" : undefined}
         onMouseDown={(e) => {
           e.preventDefault();
@@ -712,7 +751,7 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
         }}
       >
         {compactControls ? "⠿" : "⠿ Move"}
-      </button>
+      </button>}
       {/* Framing controls — appears on hover: rotate 90°, zoom (− / +), and reset. */}
       <div
         className="slot-controls"
@@ -722,6 +761,8 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
           display: "flex", alignItems: "center", gap: 2,
           background: "rgba(20,17,15,0.72)", borderRadius: 999,
           padding: "2px", boxShadow: "0 2px 6px rgba(0,0,0,0.35)",
+          // Secondary controls: revealed on hover, or by tapping the photo on touch devices (mobile
+          // browsers fire mouseenter on tap). Always-on would crowd small multi-photo slots.
           opacity: hover && !swapActive ? 1 : 0, transition: "opacity 0.15s",
           pointerEvents: hover && !swapActive ? "auto" : "none",
         }}
