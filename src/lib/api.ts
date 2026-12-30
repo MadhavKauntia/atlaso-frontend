@@ -463,8 +463,10 @@ export async function rotatePhoto(tripId: string, photoId: string, degrees = 90)
 }
 
 export async function deletePhoto(tripId: string, photoId: string): Promise<void> {
+  // Guests remove photos mid-upload before signing in, so send the trip's guest token too.
   const res = await apiFetch(`${BASE}/trips/${tripId}/photos/${photoId}`, {
     method: "DELETE",
+    headers: guestTokenHeader(tripId),
   });
   if (!res.ok) throw new Error(await res.text());
 }
