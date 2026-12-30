@@ -194,3 +194,17 @@ body {
 }
 .layout-nudge { animation: layout-nudge-pulse 1.4s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) { .layout-nudge { animation: none; outline: 2px solid var(--sb-gold); } }
+
+/* Preview page header. Desktop sizes first; phones get a compact version so the book shows sooner. */
+.preview-hero { padding: 26px 48px 18px; }
+.preview-hero-eyebrow { font-size: 11px; letter-spacing: 0.25em; margin-bottom: 10px; }
+.preview-hero-title { font-size: 38px; line-height: 1.05; letter-spacing: -0.03em; margin-bottom: 8px; }
+.preview-hero-desc { font-size: 15px; line-height: 1.5; margin-top: 4px; max-width: 620px; }
+.preview-hero-howto { margin-top: 14px; padding: 9px 18px; font-size: 13px; }
+@media (max-width: 768px) {
+  .preview-hero { padding: 18px 20px 10px; }
+  .preview-hero-eyebrow { font-size: 10px; letter-spacing: 0.2em; margin-bottom: 6px; }
+  .preview-hero-title { font-size: 24px; letter-spacing: -0.02em; margin-bottom: 6px; }
+  .preview-hero-desc { font-size: 13px; line-height: 1.45; font-weight: 500 !important; max-width: 320px; }
+  .preview-hero-howto { margin-top: 12px; padding: 7px 14px; font-size: 12px; }
+}

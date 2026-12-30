@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   getBook, getBookByTripId, getPhotoImageUrl, getPhotos, isTransientError, reorderPages, swapSlots, updatePageLayout, updateSlotPhoto,
@@ -12,7 +12,7 @@ import FullPageLoader from "@/components/FullPageLoader";
 import FlowTopbar from "@/components/layout/FlowTopbar";
 import CountryCover from "@/components/covers/CountryCover";
 import PreviewOnboarding from "./PreviewOnboarding";
-import { buildSpreads, PageRenderer, SpreadFrame, SpreadNav, SpreadPages, SpreadThumbContent, spreadThumbStyle, ThumbHalf, type PersistEdit } from "@/components/book/BookSpreads";
+import { buildSpreads, PageRenderer, SpreadFrame, SpreadNav, SpreadPages, SpreadThumbContent, spreadThumbStyle, ThumbHalf, useCanHover, type PersistEdit } from "@/components/book/BookSpreads";
 import { usePhotoUpload } from "@/lib/upload/usePhotoUpload";
 import { PendingTile } from "@/components/upload/UploadTiles";
 import type { PendingCard } from "@/lib/upload/pipeline";
@@ -23,6 +23,10 @@ const ONBOARDING_KEY = "atlaso_preview_onboarded";
 const LAYOUT_NUDGE_KEY = "atlaso_preview_layout_nudged";
 const LAYOUT_NUDGE_AFTER_MS = 20_000;
 const LAYOUT_NUDGE_FOR_MS = 12_000;
+// Set when someone dismisses the "easier on a computer" note on a phone/tablet.
+const DESKTOP_HINT_KEY = "atlaso_preview_desktop_hint_dismissed";
+const noopSubscribe = () => () => {};
+const readDesktopHintDismissed = () => { try { return !!localStorage.getItem(DESKTOP_HINT_KEY); } catch { return false; } };
 
 
 const EDIT_SAVE_ATTEMPTS = 3;
@@ -297,6 +301,22 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   // Spreads are derived here (not after the loading returns) so the rail drag handlers can use them.
   const spreads = useMemo(() => buildSpreads(book?.pages ?? []), [book?.pages]);
   const pairs = useMemo(() => pairRange(spreads), [spreads]);
+
+  // Touch devices edit one selected photo at a time from a toolbar below the book (per-photo buttons
+  // don't fit small grid photos). The selection only counts while its page is on screen, so turning
+  // the page quietly drops it.
+  const canHover = useCanHover();
+  const [selectedSlot, setSelectedSlot] = useState<{ pageId: string; index: number } | null>(null);
+  const [toolbarEl, setToolbarEl] = useState<HTMLDivElement | null>(null);
+  const activeSelection = selectedSlot && spreads[currentSpread]?.some((p) => p.id === selectedSlot.pageId) ? selectedSlot : null;
+  // Phones/tablets can edit, but a computer is roomier (bigger pages, drag-and-drop): say so once.
+  const storedHintDismissed = useSyncExternalStore(noopSubscribe, readDesktopHintDismissed, () => true);
+  const [hintDismissedNow, setHintDismissedNow] = useState(false);
+  const showDesktopHint = !canHover && !storedHintDismissed && !hintDismissedNow;
+  const dismissDesktopHint = () => {
+    setHintDismissedNow(true);
+    try { localStorage.setItem(DESKTOP_HINT_KEY, "1"); } catch {}
+  };
 
   // Idle nudge: someone who hasn't touched a photo or a Layout button 20s into a spread (after the
   // tour) probably hasn't realised the book is editable, so pulse that spread's Layout button once.
@@ -697,29 +717,33 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   };
 
   return (
-    <div style={{ minHeight: "100vh", background: "var(--sb-bg)", paddingBottom: 60, position: "relative" }}>
+    // Touch screens: extra bottom room so the photo toolbar and spread nav can scroll clear of the
+    // fixed "Continue to order" button.
+    <div style={{ minHeight: "100vh", background: "var(--sb-bg)", paddingBottom: canHover ? 60 : 130, position: "relative" }}>
       <FlowTopbar currentStep={3} />
 
       {/* Hero strip */}
-      <div style={{ padding: "26px 48px 18px", textAlign: "center" }}>
-        <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.25em", fontWeight: 700, color: "var(--sb-gold)", marginBottom: 10, fontFamily: "var(--font-dm-sans)" }}>
+      {/* Sizes live in globals.css (.preview-hero*) so they can shrink on phones. */}
+      <div className="preview-hero" style={{ textAlign: "center" }}>
+        <div className="preview-hero-eyebrow" style={{ textTransform: "uppercase", fontWeight: 700, color: "var(--sb-gold)", fontFamily: "var(--font-dm-sans)" }}>
           Your photobook is ready
         </div>
-        <h1 style={{ fontFamily: "var(--font-dm-sans)", fontSize: 38, fontWeight: 800, lineHeight: 1.05, letterSpacing: "-0.03em", marginBottom: 8, color: "var(--sb-cream)" }}>
+        <h1 className="preview-hero-title" style={{ fontFamily: "var(--font-dm-sans)", fontWeight: 800, color: "var(--sb-cream)" }}>
           {book.title}
           {pages.length > 0 && <span style={{ color: "var(--sb-muted)", fontWeight: 700 }}>, {pages.length} pages.</span>}
         </h1>
-        <p style={{ fontSize: 15, color: "var(--sb-cream)", fontFamily: "var(--font-dm-sans)", fontWeight: 600, margin: "4px auto 0", maxWidth: 620 }}>
+        <p className="preview-hero-desc" style={{ color: "var(--sb-cream)", fontFamily: "var(--font-dm-sans)", fontWeight: 600, marginLeft: "auto", marginRight: "auto" }}>
           Everything here is editable: change any page&apos;s{" "}
-          <strong style={{ color: "var(--sb-gold)", fontWeight: 800 }}>▦ Layout</strong>,{" "}
-          <strong style={{ color: "var(--sb-gold)", fontWeight: 800 }}>⇄ Replace</strong> a photo, or reframe any shot.
+          <strong style={{ color: "var(--sb-gold)", fontWeight: 800, whiteSpace: "nowrap" }}>▦ Layout</strong>,{" "}
+          <strong style={{ color: "var(--sb-gold)", fontWeight: 800, whiteSpace: "nowrap" }}>⇄ Replace</strong> a photo, or reframe any shot.
         </p>
         <button
           onClick={startOnboarding}
+          className="preview-hero-howto"
           style={{
-            marginTop: 14, display: "inline-flex", alignItems: "center", gap: 8,
-            padding: "9px 18px", background: "var(--sb-gold)", border: "none",
-            borderRadius: 999, cursor: "pointer", fontSize: 13, fontWeight: 800,
+            display: "inline-flex", alignItems: "center", gap: 8,
+            background: "var(--sb-gold)", border: "none",
+            borderRadius: 999, cursor: "pointer", fontWeight: 800,
             color: "var(--sb-bg-deep)", fontFamily: "var(--font-bricolage)",
             boxShadow: "0 6px 18px rgba(0,0,0,0.3)", transition: "transform 0.15s",
           }}
@@ -728,6 +752,22 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
         >
           ✎ Show me how to edit
         </button>
+        {showDesktopHint && (
+          <div style={{ marginTop: 12 }}>
+            <span role="note" style={{
+              display: "inline-flex", alignItems: "center", gap: 8,
+              padding: "5px 6px 5px 12px", borderRadius: 999, border: "1px solid #3d3732",
+              fontSize: 12, color: "var(--sb-muted)", fontFamily: "var(--font-dm-sans)", lineHeight: 1.3,
+            }}>
+              Tip: editing is easier on a computer
+              <button onClick={dismissDesktopHint} aria-label="Dismiss tip" style={{
+                width: 20, height: 20, display: "inline-flex", alignItems: "center", justifyContent: "center",
+                background: "rgba(243,234,216,0.08)", border: "none", borderRadius: "50%",
+                color: "var(--sb-muted)", fontSize: 13, lineHeight: 1, cursor: "pointer", padding: 0,
+              }}>×</button>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* 3-column layout */}
@@ -819,7 +859,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
                       isCover={isCoverSpread}
                       isFirstInterior={isFirstInterior}
                       book={book}
-                      renderPage={(p) => <PageRenderer page={p} tripId={tripId} photoUrls={photoUrls} thumbUrls={thumbUrls} onImageError={refreshPhotoUrls} onOffsetSaved={handleOffsetSaved} onZoomSaved={handleZoomSaved} onRotationSaved={handleRotationSaved} onReplace={openPicker} photoDims={photoDims} nudgeLayout={nudgePageId === p.id} onChangeLayout={handleChangeLayout} unusedCount={unusedCount} busy={layoutBusy === p.id} onSwapStart={handleSwapStart} swapFrom={swapFrom} swapTarget={swapTarget} persistEdit={persistEdit} resyncVersion={resyncVersion} />}
+                      renderPage={(p) => <PageRenderer page={p} tripId={tripId} photoUrls={photoUrls} thumbUrls={thumbUrls} onImageError={refreshPhotoUrls} onOffsetSaved={handleOffsetSaved} onZoomSaved={handleZoomSaved} onRotationSaved={handleRotationSaved} onReplace={openPicker} photoDims={photoDims} nudgeLayout={nudgePageId === p.id} onChangeLayout={handleChangeLayout} unusedCount={unusedCount} busy={layoutBusy === p.id} onSwapStart={handleSwapStart} swapFrom={swapFrom} swapTarget={swapTarget} persistEdit={persistEdit} resyncVersion={resyncVersion} selectedSlot={activeSelection} onSelectSlot={setSelectedSlot} toolbarEl={toolbarEl} />}
                     />
                   </div>
                 );
@@ -847,6 +887,19 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
               </button>
             )}
           </div>
+
+          {/* Touch: the selected photo's toolbar renders into this box (via a portal from its slot);
+              with nothing selected it says how to start. */}
+          {!canHover && currentSpread !== 0 && (
+            <div style={{ marginTop: 14 }}>
+              {!activeSelection && (
+                <div style={{ padding: "14px 16px", borderRadius: 14, border: "1px dashed #5a5249", color: "var(--sb-cream)", fontSize: 14, fontWeight: 600, textAlign: "center", fontFamily: "var(--font-dm-sans)" }}>
+                  Tap any photo to edit it
+                </div>
+              )}
+              <div ref={setToolbarEl} />
+            </div>
+          )}
 
           {/* Nav under book */}
           <SpreadNav current={currentSpread} total={spreads.length} onPrev={() => setCurrentSpread((c) => Math.max(0, c - 1))} onNext={() => setCurrentSpread((c) => Math.min(spreads.length - 1, c + 1))} />

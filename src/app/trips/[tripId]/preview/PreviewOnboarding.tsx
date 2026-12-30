@@ -14,7 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
  * they show through the spotlight cutout.
  */
 
-type StepKey = "layout" | "replace" | "reposition" | "rotate" | "zoom" | "swap" | "reset" | "swap-pages" | "rearrange";
+type StepKey = "layout" | "replace" | "reposition" | "tap" | "rotate" | "zoom" | "swap" | "reset" | "swap-pages" | "rearrange";
 
 /** Targets that live outside the visible spread (looked up page-wide). */
 const PAGE_LEVEL: ReadonlySet<StepKey> = new Set<StepKey>(["swap-pages", "rearrange"]);
@@ -34,6 +34,11 @@ const STEPS: { key: StepKey; title: string; body: string }[] = [
     key: "reposition",
     title: "Drag to reframe",
     body: "Click and drag directly on a photo to move what shows inside the frame.",
+  },
+  {
+    key: "tap",
+    title: "Tap a photo to edit it",
+    body: "Tap any photo, then use the toolbar below the book to replace, rotate or zoom it. Drag the selected photo to reframe it.",
   },
   {
     key: "rotate",
@@ -71,11 +76,11 @@ const STEPS: { key: StepKey; title: string; body: string }[] = [
 const RAIL_VISIBLE_QUERY = "(min-width: 769px)";
 
 // The tour opens with just the essentials (people skip long tours); the rest sit behind "More tips".
-// Touch devices can't drag to reframe or Move-swap (mouse gestures), so they get zoom instead and
-// never see those two tips.
 const CORE_STEPS: readonly StepKey[] = ["layout", "replace", "reposition"];
-const CORE_STEPS_TOUCH: readonly StepKey[] = ["layout", "replace", "zoom"];
-const MOUSE_ONLY: ReadonlySet<StepKey> = new Set<StepKey>(["reposition", "swap"]);
+// Touch devices edit through a select-then-toolbar flow, so their per-photo tips collapse into "tap".
+const CORE_STEPS_TOUCH: readonly StepKey[] = ["layout", "tap"];
+const MOUSE_ONLY: ReadonlySet<StepKey> = new Set<StepKey>(["replace", "reposition", "rotate", "zoom", "swap", "reset"]);
+const TOUCH_ONLY: ReadonlySet<StepKey> = new Set<StepKey>(["tap"]);
 
 const CARD_W = 288;
 const CARD_H_EST = 176;
@@ -134,7 +139,7 @@ export default function PreviewOnboarding({ onClose, includeSwapPages, includeRe
     const available = STEPS.filter((s) =>
       s.key === "swap-pages" ? includeSwapPages
       : s.key === "rearrange" ? includeRearrange && window.matchMedia(RAIL_VISIBLE_QUERY).matches
-      : !(touch && MOUSE_ONLY.has(s.key))
+      : touch ? !MOUSE_ONLY.has(s.key) : !TOUCH_ONLY.has(s.key)
     );
     const coreSteps = available.filter((s) => core.includes(s.key));
     return { allSteps: [...coreSteps, ...available.filter((s) => !core.includes(s.key))], coreCount: coreSteps.length };

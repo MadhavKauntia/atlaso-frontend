@@ -4,6 +4,7 @@
 // (editable) and the read-only internal book view, so both always render a book identically.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { getPhotoImageUrl, updateSlotOffset, updateSlotRotation, updateSlotZoom, type Book, type PageData, type PhotoSlot } from "@/lib/api";
 import { activeLayoutId, LAYOUT_OPTIONS, type LayoutRect } from "@/lib/layouts";
 import CountryCover from "@/components/covers/CountryCover";
@@ -260,7 +261,7 @@ export function PageRenderer({
   page, tripId, photoUrls, thumbUrls, onImageError, photoDims, readOnly = false,
   onOffsetSaved = noop, onZoomSaved = noop, onRotationSaved = noop, onReplace = noop, onChangeLayout = noop,
   unusedCount = 0, busy = false, onSwapStart = noop, swapFrom = null, swapTarget = null, persistEdit = noPersist, resyncVersion = 0,
-  nudgeLayout = false,
+  nudgeLayout = false, selectedSlot = null, onSelectSlot = noop, toolbarEl = null,
 }: {
   page: PageData;
   tripId: string;
@@ -286,6 +287,11 @@ export function PageRenderer({
   resyncVersion?: number;
   /** Pulse this page's Layout button with a hint (idle nudge). */
   nudgeLayout?: boolean;
+  /** Touch devices: the photo selected for editing (null = none) and how to change it. */
+  selectedSlot?: { pageId: string; index: number } | null;
+  onSelectSlot?: (slot: { pageId: string; index: number } | null) => void;
+  /** Touch devices: element below the book where the selected photo renders its toolbar. */
+  toolbarEl?: HTMLElement | null;
 }) {
   const [hover, setHover] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -308,6 +314,10 @@ export function PageRenderer({
           swapActive={!!swapFrom}
           isSwapSource={swapFrom?.pageId === page.id && swapFrom?.index === i}
           isSwapTarget={swapTarget?.pageId === page.id && swapTarget?.index === i}
+          touchSelected={selectedSlot?.pageId === page.id && selectedSlot?.index === i}
+          onTouchSelect={() => onSelectSlot({ pageId: page.id, index: i })}
+          onTouchDeselect={() => onSelectSlot(null)}
+          toolbarEl={toolbarEl}
         />
       ))}
       {!readOnly && <LayoutControl
@@ -454,7 +464,53 @@ function LayoutControl({ visible, open, busy, currentLayout, currentCount, unuse
   );
 }
 
-function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoDim, pageId, index, readOnly, persistEdit, onOffsetSaved, onZoomSaved, onRotationSaved, onReplace, onSwapStart, swapActive, isSwapSource, isSwapTarget }: {
+/** Touch-device edit toolbar for the selected photo. Lives below the book, so its buttons are full
+ *  size whatever the photo's size, instead of being squeezed (and cut off) inside small grid photos. */
+function TouchPhotoToolbar({ zoom, canZoomOut, canZoomIn, canReset, onReplace, onRotate, onZoomOut, onZoomIn, onReset, onDone }: {
+  zoom: number; canZoomOut: boolean; canZoomIn: boolean; canReset: boolean;
+  onReplace: () => void; onRotate: () => void; onZoomOut: () => void; onZoomIn: () => void; onReset: () => void; onDone: () => void;
+}) {
+  const actions: { icon: string; label: string; onClick: () => void; enabled: boolean; primary?: boolean }[] = [
+    { icon: "⇄", label: "Replace", onClick: onReplace, enabled: true, primary: true },
+    { icon: "⟳", label: "Rotate", onClick: onRotate, enabled: true },
+    { icon: "−", label: "Zoom out", onClick: onZoomOut, enabled: canZoomOut },
+    { icon: "+", label: "Zoom in", onClick: onZoomIn, enabled: canZoomIn },
+    { icon: "↺", label: "Reset", onClick: onReset, enabled: canReset },
+  ];
+  return (
+    <div data-touch-toolbar style={{ background: "var(--sb-panel)", border: "1px solid #46403a", borderRadius: 16, padding: 12, fontFamily: "var(--font-dm-sans)" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+        <span style={{ fontSize: 12, fontWeight: 800, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--sb-gold)" }}>Editing photo</span>
+        <button onClick={onDone} style={{ background: "transparent", border: "1px solid #5a5249", borderRadius: 999, color: "var(--sb-cream)", fontSize: 13, fontWeight: 800, padding: "6px 14px", cursor: "pointer", fontFamily: "var(--font-bricolage)" }}>
+          Done
+        </button>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
+        {actions.map((a) => (
+          <button
+            key={a.label}
+            onClick={a.onClick}
+            disabled={!a.enabled}
+            style={{
+              minHeight: 56, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3,
+              background: a.primary ? "var(--sb-red)" : "var(--sb-panel-2)", border: "none", borderRadius: 12,
+              color: "var(--sb-cream)", cursor: a.enabled ? "pointer" : "default", opacity: a.enabled ? 1 : 0.35,
+              fontFamily: "var(--font-bricolage)", padding: "6px 2px",
+            }}
+          >
+            <span style={{ fontSize: 20, fontWeight: 800, lineHeight: 1 }}>{a.icon}</span>
+            <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1.1, whiteSpace: "nowrap" }}>{a.label}</span>
+          </button>
+        ))}
+      </div>
+      <div style={{ marginTop: 10, fontSize: 12, color: "var(--sb-muted)", textAlign: "center" }}>
+        Drag the photo to reframe it{zoom > 1 ? ` · zoom ${Number(zoom.toFixed(2))}×` : ""}
+      </div>
+    </div>
+  );
+}
+
+function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoDim, pageId, index, readOnly, persistEdit, onOffsetSaved, onZoomSaved, onRotationSaved, onReplace, onSwapStart, swapActive, isSwapSource, isSwapTarget, touchSelected = false, onTouchSelect, onTouchDeselect, toolbarEl }: {
   slot: PhotoSlot; tripId: string; photoUrls: Record<string, string>; thumbUrls?: Record<string, string>; onImageError?: () => void; photoDim?: { width: number; height: number }; pageId: string; index: number;
   readOnly: boolean;
   persistEdit: PersistEdit;
@@ -466,6 +522,12 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
   swapActive: boolean;
   isSwapSource: boolean;
   isSwapTarget: boolean;
+  /** Touch devices: this photo is selected for editing (its toolbar shows below the book). */
+  touchSelected?: boolean;
+  onTouchSelect?: () => void;
+  onTouchDeselect?: () => void;
+  /** Touch devices: where the selected photo renders its edit toolbar (outside the book). */
+  toolbarEl?: HTMLElement | null;
 }) {
   const ZOOM_MIN = 1;
   const ZOOM_MAX = 3;
@@ -494,6 +556,10 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
   const [loaded, setLoaded] = useState(false);
   const [hover, setHover] = useState(false);
   const canHover = useCanHover();
+  // Touch devices get no per-photo buttons (they don't fit small grid photos): tap a photo to select
+  // it, then edit from a full-size toolbar below the book, and drag the selected photo to reframe it.
+  const touchMode = !canHover && !readOnly;
+  const touchDrag = useRef<{ id: number; moved: boolean } | null>(null);
   // Full-size image: ~1 MB straight from S3, so it can be slow or fail (network blip, or its presigned
   // URL expired). The thumbnail shows until it arrives, and stays if it fails, instead of an endless shimmer.
   const src = photoUrls[slot.photoId] ?? getPhotoImageUrl(tripId, slot.photoId);
@@ -570,38 +636,48 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
     persistEdit(`${pageId}:${index}:rotation`, () => updateSlotRotation(pageId, index, 0));
   }, [pageId, index, onOffsetSaved, onZoomSaved, onRotationSaved, persistEdit]);
 
+  // Pan the crop by a screen-space delta. Shared by the desktop mouse drag and the touch drag.
+  const panBy = useCallback((dx: number, dy: number) => {
+    if (!containerRef.current) return;
+    const cW = containerRef.current.clientWidth;
+    const cH = containerRef.current.clientHeight;
+    const iw = photoDim?.width || imgRef.current?.naturalWidth || cW;
+    const ih = photoDim?.height || imgRef.current?.naturalHeight || cH;
+    // Footprint of the (possibly rotated) image within the box, matching the render below. Offset is
+    // box-space (post-rotation), so screen dx/dy always map straight to offsetX/offsetY.
+    const rot = rotationRef.current;
+    const swap = rot === 90 || rot === 270;
+    const rw = swap ? ih : iw;
+    const rh = swap ? iw : ih;
+    const scale = Math.max(cW / rw, cH / rh) * zoomRef.current;
+    const overflowX = rw * scale - cW;
+    const overflowY = rh * scale - cH;
+    const next = {
+      x: Math.max(0, Math.min(1, offsetRef.current.x - (overflowX > 1 ? dx / overflowX : 0))),
+      y: Math.max(0, Math.min(1, offsetRef.current.y - (overflowY > 1 ? dy / overflowY : 0))),
+    };
+    offsetRef.current = next;
+    setDisplayOffset({ ...next });
+  }, [photoDim]);
+
+  const saveOffset = useCallback(() => {
+    const { x, y } = offsetRef.current;
+    onOffsetSaved(pageId, index, x, y);
+    persistEdit(`${pageId}:${index}:offset`, () => updateSlotOffset(pageId, index, x, y));
+  }, [pageId, index, onOffsetSaved, persistEdit]);
+
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
-      if (!dragging.current || !containerRef.current) return;
-      const cW = containerRef.current.clientWidth;
-      const cH = containerRef.current.clientHeight;
-      const iw = photoDim?.width || imgRef.current?.naturalWidth || cW;
-      const ih = photoDim?.height || imgRef.current?.naturalHeight || cH;
-      // Footprint of the (possibly rotated) image within the box, matching the render below. Offset is
-      // box-space (post-rotation), so screen dx/dy always map straight to offsetX/offsetY.
-      const rot = rotationRef.current;
-      const swap = rot === 90 || rot === 270;
-      const rw = swap ? ih : iw;
-      const rh = swap ? iw : ih;
-      const scale = Math.max(cW / rw, cH / rh) * zoomRef.current;
-      const overflowX = rw * scale - cW;
-      const overflowY = rh * scale - cH;
+      if (!dragging.current) return;
       const dx = e.clientX - lastPos.current.x;
       const dy = e.clientY - lastPos.current.y;
       lastPos.current = { x: e.clientX, y: e.clientY };
-      const next = {
-        x: Math.max(0, Math.min(1, offsetRef.current.x - (overflowX > 1 ? dx / overflowX : 0))),
-        y: Math.max(0, Math.min(1, offsetRef.current.y - (overflowY > 1 ? dy / overflowY : 0))),
-      };
-      offsetRef.current = next;
-      setDisplayOffset({ ...next });
+      panBy(dx, dy);
     };
     const onUp = () => {
       if (!dragging.current) return;
       dragging.current = false;
-      const { x, y } = offsetRef.current;
-      onOffsetSaved(pageId, index, x, y);
-      persistEdit(`${pageId}:${index}:offset`, () => updateSlotOffset(pageId, index, x, y));
+      saveOffset();
     };
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
@@ -609,7 +685,31 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp);
     };
-  }, [pageId, index, onOffsetSaved, photoDim, persistEdit]);
+  }, [panBy, saveOffset]);
+
+  // Touch: a one-finger drag on the selected photo pans it (touch-action: none stops the page
+  // scrolling meanwhile). Unselected photos keep normal scrolling; a tap selects them instead.
+  const onTouchPointerDown = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" || !touchSelected) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    touchDrag.current = { id: e.pointerId, moved: false };
+    lastPos.current = { x: e.clientX, y: e.clientY };
+  };
+  const onTouchPointerMove = (e: React.PointerEvent) => {
+    const d = touchDrag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - lastPos.current.x;
+    const dy = e.clientY - lastPos.current.y;
+    if (Math.abs(dx) + Math.abs(dy) > 0) d.moved = true;
+    lastPos.current = { x: e.clientX, y: e.clientY };
+    panBy(dx, dy);
+  };
+  const onTouchPointerUp = (e: React.PointerEvent) => {
+    const d = touchDrag.current;
+    if (!d || d.id !== e.pointerId) return;
+    touchDrag.current = null;
+    if (d.moved) saveOffset();
+  };
 
   const norm = rotation;
   const swap = norm === 90 || norm === 270;
@@ -665,10 +765,15 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
     <div
       ref={containerRef}
       data-slot={`${pageId}:${index}`}
-      data-onboard={!readOnly && index === 0 ? "reposition" : undefined}
-      onMouseDown={readOnly ? undefined : handleMouseDown}
-      onMouseEnter={readOnly ? undefined : () => setHover(true)}
-      onMouseLeave={readOnly ? undefined : () => setHover(false)}
+      data-onboard={!readOnly && index === 0 ? (touchMode ? "tap" : "reposition") : undefined}
+      onMouseDown={readOnly || touchMode ? undefined : handleMouseDown}
+      onMouseEnter={readOnly || touchMode ? undefined : () => setHover(true)}
+      onMouseLeave={readOnly || touchMode ? undefined : () => setHover(false)}
+      onClick={touchMode && !touchSelected ? () => onTouchSelect?.() : undefined}
+      onPointerDown={touchMode ? onTouchPointerDown : undefined}
+      onPointerMove={touchMode ? onTouchPointerMove : undefined}
+      onPointerUp={touchMode ? onTouchPointerUp : undefined}
+      onPointerCancel={touchMode ? onTouchPointerUp : undefined}
       style={{
         position: "absolute",
         left: `${slot.position.x * 100}%`,
@@ -676,8 +781,9 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
         width: `${slot.size.width * 100}%`,
         height: `${slot.size.height * 100}%`,
         overflow: "hidden",
-        cursor: readOnly ? "default" : "grab",
+        cursor: readOnly ? "default" : touchMode ? "pointer" : "grab",
         userSelect: "none",
+        touchAction: touchMode && touchSelected ? "none" : undefined,
       }}
     >
       {!showFull && (thumb
@@ -706,7 +812,7 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
           {slot.caption}
         </div>
       )}
-      {!readOnly && (<>
+      {!readOnly && !touchMode && (<>
       {/* Replace button — appears on hover, sits above the drag layer */}
       <button
         data-onboard={index === 0 ? "replace" : undefined}
@@ -848,6 +954,25 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
         >
           ⚠ Low-res
         </div>
+      )}
+      {/* Touch: the selected photo, outlined so it's clear what the toolbar below is editing. */}
+      {touchMode && touchSelected && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 4, border: "3px solid var(--sb-gold)", pointerEvents: "none" }} />
+      )}
+      {touchMode && touchSelected && toolbarEl && createPortal(
+        <TouchPhotoToolbar
+          zoom={zoom}
+          canZoomOut={zoom > ZOOM_MIN}
+          canZoomIn={zoom < ZOOM_MAX}
+          canReset={!isDefaultFraming}
+          onReplace={() => onReplace(pageId, index, slot.photoId)}
+          onRotate={rotate90}
+          onZoomOut={() => applyZoom(zoom - ZOOM_STEP)}
+          onZoomIn={() => applyZoom(zoom + ZOOM_STEP)}
+          onReset={resetFraming}
+          onDone={() => onTouchDeselect?.()}
+        />,
+        toolbarEl,
       )}
       {/* The photo being dragged: dim it in place. */}
       {isSwapSource && (
