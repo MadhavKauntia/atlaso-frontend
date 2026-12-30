@@ -108,7 +108,8 @@ export default function ConfirmationPage({ params }: { params: Promise<{ tripId:
       </div>
 
       {/* Info cards */}
-      <div style={{ maxWidth: 780, margin: "48px auto 40px", padding: "0 32px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+      {/* Order number + shipping side by side on desktop; stacked on phones (globals.css). */}
+      <div className="confirm-cards" style={{ maxWidth: 780, margin: "48px auto 40px" }}>
         <div style={{ background: "var(--sb-panel)", border: "1px solid #46403a", borderRadius: 20, padding: 24 }}>
           <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.15em", fontWeight: 700, color: "var(--sb-muted-2)", marginBottom: 10 }}>Order number</div>
           <div style={{ fontFamily: "var(--font-bricolage), sans-serif", fontSize: 22, fontWeight: 800, lineHeight: 1.1, marginBottom: 6, color: "var(--sb-cream)" }}>{order?.orderNumber ?? ORDER_NUM}</div>

@@ -246,3 +246,11 @@
 @media (max-width: 480px) {
   .resumeBar { font-size: 13px; }
 }
+
+/* Phones: bigger tap targets for the header and footer links without moving anything. The padding
+   enlarges the touch area and the matching negative margin keeps the visual spacing unchanged. */
+@media (max-width: 640px) {
+  .navLink { display: inline-block; padding: 10px 4px; margin: -10px -4px; }
+  .footerLink { display: inline-block; padding: 6px 0; margin: -6px 0; }
+  .footerSocial { padding: 10px; margin: -10px; }
+}
