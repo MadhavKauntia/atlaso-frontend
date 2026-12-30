@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createPortal } from "react-dom";
 import { getPhotoImageUrl, updateSlotOffset, updateSlotRotation, updateSlotZoom, type Book, type PageData, type PhotoSlot } from "@/lib/api";
 import { activeLayoutId, LAYOUT_OPTIONS, type LayoutRect } from "@/lib/layouts";
+import { track } from "@/lib/analytics";
 import CountryCover from "@/components/covers/CountryCover";
 
 /**
@@ -539,6 +540,7 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const dragging = useRef(false);
+  const mouseMoved = useRef(false); // a click without movement must not save (or count as) a reframe
   const lastPos = useRef({ x: 0, y: 0 });
   const offsetRef = useRef({ x: slot.offsetX ?? 0.5, y: slot.offsetY ?? 0.5 });
   const [displayOffset, setDisplayOffset] = useState({ x: slot.offsetX ?? 0.5, y: slot.offsetY ?? 0.5 });
@@ -594,6 +596,7 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     dragging.current = true;
+    mouseMoved.current = false;
     lastPos.current = { x: e.clientX, y: e.clientY };
   }, []);
 
@@ -606,22 +609,25 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
     setZoom(z);
     if (zoomSaveTimer.current) clearTimeout(zoomSaveTimer.current);
     zoomSaveTimer.current = setTimeout(() => {
+      track("book_edited", { type: "zoom", zoom: z, surface: canHover ? "desktop" : "touch" });
       onZoomSaved(pageId, index, z);
       persistEdit(`${pageId}:${index}:zoom`, () => updateSlotZoom(pageId, index, z));
     }, 400);
-  }, [pageId, index, onZoomSaved, persistEdit]);
+  }, [pageId, index, onZoomSaved, persistEdit, canHover]);
 
   // Rotate a further 90° clockwise, matching the backend's bitmap rotation.
   const rotate90 = useCallback(() => {
     const next = (rotationRef.current + 90) % 360;
     rotationRef.current = next;
     setRotation(next);
+    track("book_edited", { type: "rotate", surface: canHover ? "desktop" : "touch" });
     onRotationSaved(pageId, index, next);
     persistEdit(`${pageId}:${index}:rotation`, () => updateSlotRotation(pageId, index, next));
-  }, [pageId, index, onRotationSaved, persistEdit]);
+  }, [pageId, index, onRotationSaved, persistEdit, canHover]);
 
   // Restore default framing: recenter, zoom 1, no rotation.
   const resetFraming = useCallback(() => {
+    track("book_edited", { type: "reset", surface: canHover ? "desktop" : "touch" });
     offsetRef.current = { x: 0.5, y: 0.5 };
     setDisplayOffset({ x: 0.5, y: 0.5 });
     zoomRef.current = 1;
@@ -634,7 +640,7 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
     persistEdit(`${pageId}:${index}:offset`, () => updateSlotOffset(pageId, index, 0.5, 0.5));
     persistEdit(`${pageId}:${index}:zoom`, () => updateSlotZoom(pageId, index, 1));
     persistEdit(`${pageId}:${index}:rotation`, () => updateSlotRotation(pageId, index, 0));
-  }, [pageId, index, onOffsetSaved, onZoomSaved, onRotationSaved, persistEdit]);
+  }, [pageId, index, onOffsetSaved, onZoomSaved, onRotationSaved, persistEdit, canHover]);
 
   // Pan the crop by a screen-space delta. Shared by the desktop mouse drag and the touch drag.
   const panBy = useCallback((dx: number, dy: number) => {
@@ -662,22 +668,24 @@ function SlotRenderer({ slot, tripId, photoUrls, thumbUrls, onImageError, photoD
 
   const saveOffset = useCallback(() => {
     const { x, y } = offsetRef.current;
+    track("book_edited", { type: "reframe", surface: canHover ? "desktop" : "touch" });
     onOffsetSaved(pageId, index, x, y);
     persistEdit(`${pageId}:${index}:offset`, () => updateSlotOffset(pageId, index, x, y));
-  }, [pageId, index, onOffsetSaved, persistEdit]);
+  }, [pageId, index, onOffsetSaved, persistEdit, canHover]);
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
       if (!dragging.current) return;
       const dx = e.clientX - lastPos.current.x;
       const dy = e.clientY - lastPos.current.y;
+      if (dx !== 0 || dy !== 0) mouseMoved.current = true;
       lastPos.current = { x: e.clientX, y: e.clientY };
       panBy(dx, dy);
     };
     const onUp = () => {
       if (!dragging.current) return;
       dragging.current = false;
-      saveOffset();
+      if (mouseMoved.current) saveOffset();
     };
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);

@@ -1,6 +1,7 @@
 "use client";
 
 import { BOOK_PRICE_INR, BOOK_LIST_PRICE_INR, LAUNCH_OFFER_ACTIVE, LAUNCH_OFFER_ENDS_LABEL, ORDERS_PAUSED, ORDERS_PAUSED_MESSAGE } from "@/lib/site";
+import { track } from "@/lib/analytics";
 import { use, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getBook, getBookByTripId, getMe, createRazorpayOrder, verifyRazorpayPayment, validateCoupon, uploadCoverImages, type Book, type User, type CouponPreview } from "@/lib/api";
@@ -97,6 +98,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ tripId: str
   const [couponError, setCouponError] = useState<string | null>(null);
   const [checkingCoupon, setCheckingCoupon] = useState(false);
 
+  useEffect(() => { track("checkout_viewed", { trip_id: tripId }); }, [tripId]);
   useEffect(() => {
     // Re-entering from the account page carries no ?bookId; fall back to the
     // trip's latest book so the cover renders instead of the empty fallback.
@@ -118,6 +120,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ tripId: str
     setCouponError(null);
     try {
       const preview = await validateCoupon(code, qty);
+      track("coupon_applied", { valid: preview.valid, free: preview.valid && !!preview.free });
       if (preview.valid) {
         setCoupon(preview);
       } else {
@@ -164,6 +167,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ tripId: str
       return;
     }
     setPaying(true);
+    track("pay_clicked", { amount: payableMinor / 100, qty, coupon: !!coupon, free: !!coupon?.free });
     const shippingPayload = {
       addressLine1: address1.trim(),
       addressLine2: address2.trim() || undefined,
@@ -185,6 +189,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ tripId: str
       if (coupon?.free) {
         const freeOrder = await createRazorpayOrder(tripId, qty, coupon.code, shippingPayload);
         if (!freeOrder.free) throw new Error("We couldn't place your free order. Please try again.");
+        track("payment_result", { outcome: "free_order" });
         router.push(`/trips/${tripId}/confirmation?bookId=${book?.id ?? bookId}`);
         return;
       }
@@ -233,25 +238,29 @@ export default function CheckoutPage({ params }: { params: Promise<{ tripId: str
               phone: `+91${phone}`,
             });
             if (!result.verified) throw new Error("We couldn't verify your payment. You have not been charged twice. Please contact support.");
+            track("payment_result", { outcome: "paid", amount: payableMinor / 100 });
             router.push(`/trips/${tripId}/confirmation?bookId=${book?.id ?? bookId}`);
           } catch (error) {
+            track("payment_result", { outcome: "verify_failed" });
             setPayError(error instanceof Error ? error.message : "Payment verification failed.");
             setPaying(false);
           }
         },
         modal: {
-          ondismiss: () => setPaying(false),
+          ondismiss: () => { track("payment_result", { outcome: "dismissed" }); setPaying(false); },
         },
       });
 
       rzp.on("payment.failed", (resp) => {
         const description = (resp as { error?: { description?: string } })?.error?.description;
+        track("payment_result", { outcome: "failed", reason: description ?? null });
         setPayError(description ?? "Payment failed. Please try again.");
         setPaying(false);
       });
 
       rzp.open();
     } catch (error) {
+      track("payment_result", { outcome: "error", reason: error instanceof Error ? error.message : null });
       setPayError(error instanceof Error ? error.message : "Something went wrong. Please try again.");
       setPaying(false);
     }

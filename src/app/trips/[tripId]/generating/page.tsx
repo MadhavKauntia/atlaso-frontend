@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 import { useRouter, useSearchParams } from "next/navigation";
 import { readTripCoverPrefs, clearCoverPrefs, coverPrefsFromTrip, type CoverPrefs } from "@/lib/coverPrefs";
 import { generateBook, regenerateBook, updateTrip, getTrip, getBook, getPhotos, pollBookUntilReady, ApiError } from "@/lib/api";
@@ -154,6 +155,7 @@ export default function GeneratingPage({ params }: { params: Promise<{ tripId: s
       // Pass the cover country at creation so it's persisted server-side immediately — before the
       // worker finishes and the ready-email is sent. This makes the cover survive a cold load from
       // the email link even if the user leaves this tab.
+      if (!bookRef.current) track("book_generate_requested", { trip_id: tripId, regenerate: !!regenerateFrom });
       const book =
         bookRef.current ??
         (regenerateFrom

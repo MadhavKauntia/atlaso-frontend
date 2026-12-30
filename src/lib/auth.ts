@@ -1,4 +1,5 @@
 import type { User } from "./api";
+import { identifyUser, resetAnalytics } from "./analytics";
 
 const USER_KEY = "atlaso_user";
 
@@ -15,12 +16,14 @@ export function setToken(token: string): void {
 export function removeToken(): void {
   localStorage.removeItem("atlaso_token");
   localStorage.removeItem(USER_KEY);
+  resetAnalytics(); // next person on this browser starts as a new anonymous visitor
 }
 
 /** Cache the signed-in user so the many places that need name/initials don't
  *  each round-trip to /auth/me. Set at login, cleared at logout. */
 export function setCachedUser(user: User): void {
   localStorage.setItem(USER_KEY, JSON.stringify(user));
+  identifyUser(user);
 }
 
 export function getCachedUser(): User | null {

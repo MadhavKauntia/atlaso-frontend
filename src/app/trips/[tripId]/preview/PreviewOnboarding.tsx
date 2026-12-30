@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 
 /**
  * First-visit spotlight tour for the preview page. Dims the screen and punches a
@@ -172,6 +173,18 @@ export default function PreviewOnboarding({ onClose, includeSwapPages, includeRe
     rafRef.current = requestAnimationFrame(tick);
   }, [step, steps]);
 
+  // Analytics: how the tour ends (finished, skipped at which tip, or opened the extra tips).
+  const startTracked = useRef(false); // effects can run twice in dev (StrictMode); count one start
+  useEffect(() => {
+    if (startTracked.current) return;
+    startTracked.current = true;
+    track("preview_tour", { action: "started", tips: allSteps.length });
+  }, [allSteps.length]);
+  const close = useCallback((action: "completed" | "skipped") => {
+    track("preview_tour", { action, at_tip: step + 1, of: steps.length, all_tips: showAll });
+    onClose();
+  }, [onClose, step, steps.length, showAll]);
+
   // Keep the tour flagged on the body so the hover-only controls stay visible.
   useEffect(() => {
     document.body.classList.add("preview-onboarding-active");
@@ -201,18 +214,18 @@ export default function PreviewOnboarding({ onClose, includeSwapPages, includeRe
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") close("skipped");
       else if (e.key === "ArrowRight" || e.key === "Enter") {
-        if (isLast) onClose();
+        if (isLast) close("completed");
         else setStep((s) => Math.min(steps.length - 1, s + 1));
       } else if (e.key === "ArrowLeft") setStep((s) => Math.max(0, s - 1));
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [isLast, onClose, steps.length]);
+  }, [isLast, close, steps.length]);
 
-  const next = () => (isLast ? onClose() : setStep((s) => s + 1));
-  const moreTips = () => { setShowAll(true); setStep((s) => s + 1); };
+  const next = () => (isLast ? close("completed") : setStep((s) => s + 1));
+  const moreTips = () => { track("preview_tour", { action: "more_tips" }); setShowAll(true); setStep((s) => s + 1); };
 
   const card = spot
     ? placeCard(spot)
@@ -344,7 +357,7 @@ export default function PreviewOnboarding({ onClose, includeSwapPages, includeRe
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12 }}>
           <button
-            onClick={onClose}
+            onClick={() => close("skipped")}
             style={{
               background: "transparent",
               border: "none",

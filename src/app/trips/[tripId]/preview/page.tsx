@@ -12,6 +12,7 @@ import FullPageLoader from "@/components/FullPageLoader";
 import FlowTopbar from "@/components/layout/FlowTopbar";
 import CountryCover from "@/components/covers/CountryCover";
 import PreviewOnboarding from "./PreviewOnboarding";
+import { track, type BookEdit } from "@/lib/analytics";
 import { buildSpreads, PageRenderer, SpreadFrame, SpreadNav, SpreadPages, SpreadThumbContent, spreadThumbStyle, ThumbHalf, useCanHover, type PersistEdit } from "@/components/book/BookSpreads";
 import { usePhotoUpload } from "@/lib/upload/usePhotoUpload";
 import { PendingTile } from "@/components/upload/UploadTiles";
@@ -75,6 +76,9 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   const [book, setBook] = useState<Book | null>(null);
   const [loading, setLoading] = useState(true);
   const [currentSpread, setCurrentSpread] = useState(0);
+  // How the reader last turned the page, for analytics. Only user turns set it (arrows, rail,
+  // keyboard); the tour jumping to its spread or a reorder following a moved page doesn't count.
+  const navSource = useRef<"arrows" | "rail" | "keyboard" | null>(null);
   // Which spreads have had their images mounted. We only load images for the
   // current spread + its immediate neighbours (and keep anything already
   // visited mounted, so back/forward stays cached). This stops all ~26 spreads
@@ -237,8 +241,8 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!book || showOnboarding) return; // the tour owns the arrow keys while it's open
-      if (e.key === "ArrowLeft") setCurrentSpread((s) => Math.max(0, s - 1));
-      if (e.key === "ArrowRight") setCurrentSpread((s) => Math.min(spreads.length - 1, s + 1));
+      if (e.key === "ArrowLeft") { navSource.current = "keyboard"; setCurrentSpread((s) => Math.max(0, s - 1)); }
+      if (e.key === "ArrowRight") { navSource.current = "keyboard"; setCurrentSpread((s) => Math.min(spreads.length - 1, s + 1)); }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -342,10 +346,25 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
     const show = setTimeout(() => {
       if (interacted.current) return;
       setNudgePageId(target.id);
+      track("layout_nudge_shown");
       try { localStorage.setItem(LAYOUT_NUDGE_KEY, "1"); } catch {}
     }, LAYOUT_NUDGE_AFTER_MS);
     return () => clearTimeout(show);
   }, [book, showOnboarding, spreads, currentSpread]);
+  // Analytics: one preview_viewed per loaded book, and every page turn after the first spread.
+  const viewedBookId = book?.id;
+  useEffect(() => {
+    if (!viewedBookId) return;
+    track("preview_viewed", { book_id: viewedBookId, pages: book?.pages?.length ?? 0, touch: !canHover });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per book, not per edit
+  }, [viewedBookId]);
+  useEffect(() => {
+    const method = navSource.current;
+    navSource.current = null;
+    if (!method) return;
+    track("spread_navigated", { spread: currentSpread, of: spreads.length, method });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- count turns only
+  }, [currentSpread]);
   useEffect(() => {
     if (!nudgePageId) return;
     const hide = setTimeout(() => setNudgePageId(null), LAYOUT_NUDGE_FOR_MS);
@@ -356,8 +375,9 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   // Apply a new full page order optimistically, then save it. Every page-order change (rail drag
   // and the swap button) goes through here with the same key, so saves queue in order and a retry
   // can never resurrect an older order.
-  const applyPageOrder = useCallback((orderedIds: string[]) => {
+  const applyPageOrder = useCallback((orderedIds: string[], kind: BookEdit = "reorder_pages") => {
     if (!loadedBookId) return;
+    track("book_edited", { type: kind, book_id: loadedBookId });
     setBook((prev) => {
       if (!prev) return prev;
       const position = new Map(orderedIds.map((id, i) => [id, i + 1]));
@@ -519,6 +539,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
         }),
       };
     });
+    track("book_edited", { type: "swap_photos" });
     persistEdit(null, () => swapSlots(from.pageId, from.index, to.pageId, to.index));
   }, [persistEdit]);
 
@@ -663,6 +684,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   };
 
   const handlePhotoReplaced = (pageId: string, slotIndex: number, photoId: string) => {
+    track("book_edited", { type: "replace", surface: canHover ? "desktop" : "touch" });
     // Optimistic: swap the photo and reset framing to match the backend.
     setBook((prev) => {
       if (!prev) return prev;
@@ -691,11 +713,12 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
   // the spread immediately shows them flipped; on failure, reload the server's order.
   // Flip the two facing pages of a spread, saved as a full page order like the rail drag.
   const handleSwapPages = (left: PageData, right: PageData) => {
-    applyPageOrder(pages.map((p) => (p.id === left.id ? right.id : p.id === right.id ? left.id : p.id)));
+    applyPageOrder(pages.map((p) => (p.id === left.id ? right.id : p.id === right.id ? left.id : p.id)), "swap_pages");
   };
 
   const handleChangeLayout = async (pageId: string, layout: string) => {
     if (layoutBusy) return;
+    track("book_edited", { type: "layout", layout, surface: canHover ? "desktop" : "touch" });
     setLayoutBusy(pageId);
     try {
       // The server recomputes slots (and fills new ones from the pool), so we replace with its
@@ -792,7 +815,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
               <div
                 key={idx}
                 ref={(el) => { thumbRefs.current[idx] = el; }}
-                onClick={() => { if (suppressRailClick.current) return; setCurrentSpread(idx); }}
+                onClick={() => { if (suppressRailClick.current) return; navSource.current = "rail"; setCurrentSpread(idx); }}
                 onPointerDown={draggable ? (e) => {
                   // Mouse and pen only: on touch the rail scrolls, and the swap button still works.
                   if (e.pointerType === "touch" || e.button !== 0) return;
@@ -902,7 +925,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
           )}
 
           {/* Nav under book */}
-          <SpreadNav current={currentSpread} total={spreads.length} onPrev={() => setCurrentSpread((c) => Math.max(0, c - 1))} onNext={() => setCurrentSpread((c) => Math.min(spreads.length - 1, c + 1))} />
+          <SpreadNav current={currentSpread} total={spreads.length} onPrev={() => { navSource.current = "arrows"; setCurrentSpread((c) => Math.max(0, c - 1)); }} onNext={() => { navSource.current = "arrows"; setCurrentSpread((c) => Math.min(spreads.length - 1, c + 1)); }} />
         </div>
 
         {/* Right: panel — hidden on mobile */}
@@ -950,7 +973,7 @@ export default function PreviewPage({ params }: { params: Promise<{ tripId: stri
 
       {/* Sticky continue button (no bar) */}
       <button
-        onClick={() => router.push(`/trips/${tripId}/order?bookId=${book.id}`)}
+        onClick={() => { track("continue_to_order_clicked", { book_id: book.id, spread: currentSpread }); router.push(`/trips/${tripId}/order?bookId=${book.id}`); }}
         style={{
           position: "fixed", bottom: 18, right: 48, zIndex: 10,
           display: "inline-flex", alignItems: "center", gap: 10,

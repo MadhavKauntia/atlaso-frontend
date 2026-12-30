@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 import {
   getPhotos,
   deletePhoto as apiDeletePhoto,
@@ -137,6 +138,10 @@ export function usePhotoUpload({ tripId, concurrency = UPLOAD_CONCURRENCY, onBat
 
       // Each file runs its own convert(HEIC) → downscale → initiate → upload →
       // confirm pipeline independently, capped by the concurrency pool.
+      // Batch outcome for analytics (how many photos made it vs failed, and how long it took).
+      let uploadedOk = 0;
+      let uploadFailed = 0;
+      const batchStarted = Date.now();
       const processFile = async (source: UploadSource, i: number) => {
         let currentTempId = tempIds[i];
         try {
@@ -247,6 +252,7 @@ export function usePhotoUpload({ tripId, concurrency = UPLOAD_CONCURRENCY, onBat
             if (!(err instanceof ApiError && /already confirmed/i.test(err.message))) throw err;
           }
 
+          uploadedOk += 1;
           // Keep the thumbnail URL alive — the confirmed tile now renders from it.
           setPendingCards((prev) => prev.filter((c) => c.tempId !== init.photoId));
           if (photo) {
@@ -256,6 +262,7 @@ export function usePhotoUpload({ tripId, concurrency = UPLOAD_CONCURRENCY, onBat
             getPhotos(tripId).then(setPhotos).catch(() => {});
           }
         } catch (err) {
+          uploadFailed += 1;
           console.error(`[upload] ${source.name} (${source.type || "no type"}, ${source.size}B) failed`, err);
           const reason = describeUploadError(err);
           setPendingCards((prev) => prev.map((c) =>
@@ -265,6 +272,7 @@ export function usePhotoUpload({ tripId, concurrency = UPLOAD_CONCURRENCY, onBat
       };
 
       await runPool(files, concurrency, (f, i) => processFile(f, i));
+      track("photos_uploaded", { trip_id: tripId, ok: uploadedOk, failed: uploadFailed, seconds: Math.round((Date.now() - batchStarted) / 1000) });
       onBatchSettled?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed. Please try again.");

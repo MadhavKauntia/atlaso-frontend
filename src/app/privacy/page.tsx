@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPolicyPage() {
   return (
-    <PolicyPage title="Privacy Policy" updated="15 September 2026">
+    <PolicyPage title="Privacy Policy" updated="30 December 2026">
       <p>
         This Privacy Policy explains how Atlaso (&ldquo;Atlaso&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;) collects, uses,
         and protects your information when you use our website and services to create and order printed
@@ -23,6 +23,7 @@ export default function PrivacyPolicyPage() {
         <li><strong>Order and delivery details</strong>: recipient name, shipping address, phone number, and email you provide at checkout.</li>
         <li><strong>Payment information</strong>: payments are processed by our payment gateway, Razorpay. We do not collect or store your card, UPI, or bank details.</li>
         <li><strong>Technical data</strong>: basic device, browser, and usage information needed to operate and secure the service.</li>
+        <li><strong>Product usage</strong>: how you use the site (for example, pages viewed and edits made to your book), including anonymised session recordings. Recordings never include your photos, and text you type (such as your address) is masked.</li>
       </ul>
 
       <h2>How we use your information</h2>
@@ -44,6 +45,7 @@ export default function PrivacyPolicyPage() {
         <li><strong>Vercel</strong>: to host our website.</li>
         <li><strong>Google</strong>: to authenticate your sign-in.</li>
         <li><strong>Brevo</strong>: to send transactional emails, such as order confirmations and book-ready notifications.</li>
+        <li><strong>PostHog</strong>: to understand how the site is used so we can improve it (usage analytics and session recordings, with your photos excluded and typed text masked).</li>
         <li><strong>Printing and courier partners</strong>: to produce and deliver your photobook.</li>
       </ul>
       <p>We may also disclose information where required by law or to protect our rights and users.</p>

@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import { track } from "@/lib/analytics";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { getBook, getBookByTripId, downloadReceipt, getOrderForTrip, type Book, type OrderSummary } from "@/lib/api";
@@ -50,6 +51,7 @@ export default function ConfirmationPage({ params }: { params: Promise<{ tripId:
   const [order, setOrder] = useState<OrderSummary | null>(null);
   const [receiptBusy, setReceiptBusy] = useState(false);
 
+  useEffect(() => { track("order_confirmed", { trip_id: tripId }); }, [tripId]);
   useEffect(() => {
     const fetch = bookId ? getBook(bookId) : getBookByTripId(tripId);
     fetch.then(setBook).catch(() => {});

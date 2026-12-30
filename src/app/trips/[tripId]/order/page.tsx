@@ -2,6 +2,7 @@
 
 import { BOOK_PRICE_INR, BOOK_LIST_PRICE_INR, LAUNCH_OFFER_ACTIVE, LAUNCH_OFFER_ENDS_LABEL, ORDERS_PAUSED, ORDERS_PAUSED_MESSAGE } from "@/lib/site";
 import { use, useEffect, useState } from "react";
+import { track } from "@/lib/analytics";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getBook, getBookByTripId, type Book } from "@/lib/api";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
@@ -37,6 +38,7 @@ export default function OrderPage({ params }: { params: Promise<{ tripId: string
   const [book, setBook] = useState<Book | null>(null);
   const [qty, setQty] = useState(1);
 
+  useEffect(() => { track("order_page_viewed", { trip_id: tripId }); }, [tripId]);
   useEffect(() => {
     // Re-entering from the account page carries no ?bookId, so fall back to the
     // trip's latest book (same as the preview page) — otherwise the cover and
