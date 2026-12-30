@@ -65,14 +65,15 @@ export default function OrderPage({ params }: { params: Promise<{ tripId: string
         }
       />
 
-      <div style={{ maxWidth: 1200, margin: "0 auto", padding: "40px 32px", display: "grid", gridTemplateColumns: "1fr 380px", gap: 48, alignItems: "start" }}>
+      {/* Two columns on desktop, stacked on phones (see .flow-two-col in globals.css). */}
+      <div className="flow-two-col" style={{ maxWidth: 1200, ["--flow-side" as string]: "380px" }}>
 
         {/* LEFT: config */}
         <div>
           <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.25em", fontWeight: 700, color: "var(--sb-gold)", marginBottom: 14 }}>
             Step 4 of 4
           </div>
-          <h1 style={{ fontFamily: "var(--font-dm-sans)", fontSize: 44, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.03em", marginBottom: 12, color: "var(--sb-cream)" }}>
+          <h1 className="flow-page-h1" style={{ fontFamily: "var(--font-dm-sans)", fontWeight: 800, lineHeight: 1, letterSpacing: "-0.03em", marginBottom: 12, color: "var(--sb-cream)" }}>
             Make it <span style={{ color: "var(--sb-red)" }}>yours</span>.
           </h1>
           <p style={{ fontSize: 15, color: "var(--sb-muted)", marginBottom: 36, lineHeight: 1.5, maxWidth: 520 }}>
@@ -134,7 +135,7 @@ export default function OrderPage({ params }: { params: Promise<{ tripId: string
         </div>
 
         {/* RIGHT: Order summary */}
-        <div style={{ position: "sticky", top: 100, background: "var(--sb-panel)", borderRadius: 18, padding: 24 }}>
+        <div className="flow-side-summary" style={{ ["--flow-sticky-top" as string]: "100px", background: "var(--sb-panel)", borderRadius: 18, padding: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 14, paddingBottom: 20, marginBottom: 20, borderBottom: DASH }}>
             <div style={{ flexShrink: 0 }}>
               <CountryCover country={book?.coverCountry} title={book?.title ?? "Your Trip"} description={book?.subtitle ?? ""} bg={book?.coverPaletteId ?? null} style={{ width: 62 }} />
@@ -187,15 +188,15 @@ export default function OrderPage({ params }: { params: Promise<{ tripId: string
       </div>
 
       {/* Bottom bar */}
-      <div style={{
+      <div className="order-bottombar" style={{
         position: "fixed", bottom: 0, left: 0, right: 0,
-        background: "var(--sb-bg-deep)", padding: "18px 48px",
+        background: "var(--sb-bg-deep)",
         display: "flex", justifyContent: "space-between", alignItems: "center",
         borderTop: "1px solid var(--sb-panel-2)", zIndex: 10,
       }}>
         <div style={{ fontSize: 13, color: "var(--sb-muted)" }}>
           <strong style={{ fontFamily: "var(--font-bricolage)", color: "var(--sb-cream)", fontWeight: 800 }}>₹{total.toLocaleString("en-IN")}</strong>
-          {" · "}{qty} × {book?.title ?? "book"}, hardbound · free shipping
+          <span className="order-bottombar-detail">{" · "}{qty} × {book?.title ?? "book"}, hardbound · free shipping</span>
         </div>
         {ORDERS_PAUSED ? (
           <div style={{ display: "flex", alignItems: "center", gap: 16, maxWidth: 560 }}>

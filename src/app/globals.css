@@ -208,3 +208,22 @@ body {
   .preview-hero-desc { font-size: 13px; line-height: 1.45; font-weight: 500 !important; max-width: 320px; }
   .preview-hero-howto { margin-top: 12px; padding: 7px 14px; font-size: 12px; }
 }
+
+/* Order + checkout: form/config on the left, sticky order summary on the right (desktop).
+   Phones stack the summary under the form and let it scroll normally. */
+.flow-two-col { margin: 0 auto; padding: 40px 32px 120px; display: grid; grid-template-columns: minmax(0, 1fr) var(--flow-side, 380px); gap: 48px; align-items: start; }
+.flow-side-summary { position: sticky; top: var(--flow-sticky-top, 20px); }
+.flow-page-h1 { font-size: 44px; }
+.checkout-topbar { padding: 18px 48px; }
+.checkout-contact-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.order-bottombar { padding: 18px 48px; gap: 16px; }
+@media (max-width: 768px) {
+  .flow-two-col { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 20px 16px 120px; }
+  .flow-side-summary { position: static; }
+  .flow-page-h1 { font-size: 30px; }
+  .checkout-topbar { padding: 12px 16px; }
+  .checkout-topbar-label { display: none; }
+  .checkout-contact-grid { grid-template-columns: 1fr; }
+  .order-bottombar { padding: 12px 16px; }
+  .order-bottombar-detail { display: none; }
+}

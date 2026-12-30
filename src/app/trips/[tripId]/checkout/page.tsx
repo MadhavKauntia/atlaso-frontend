@@ -269,23 +269,24 @@ export default function CheckoutPage({ params }: { params: Promise<{ tripId: str
   return (
     <div style={{ minHeight: "100vh", background: "var(--sb-bg)", color: "var(--sb-cream)", position: "relative" }}>
       {/* Topbar — white atlaso header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "18px 48px", borderBottom: "1px solid rgba(38,34,32,0.08)", background: "#fff" }}>
+      <div className="checkout-topbar" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, borderBottom: "1px solid rgba(38,34,32,0.08)", background: "#fff" }}>
         <Brand height={26} />
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#6b6459" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#6b6459", whiteSpace: "nowrap" }}>
           <span style={{ width: 20, height: 20, borderRadius: "50%", background: "rgba(30,138,95,0.14)", color: "var(--sb-green)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10 }}>🔒</span>
-          Secure checkout
+          <span className="checkout-topbar-label">Secure checkout</span>
         </div>
-        <Link href={`/trips/${tripId}/order?bookId=${book?.id ?? bookId}`} style={{ fontSize: 13, color: "#6b6459", textDecoration: "none" }}>
+        <Link href={`/trips/${tripId}/order?bookId=${book?.id ?? bookId}`} style={{ fontSize: 13, color: "#6b6459", textDecoration: "none", whiteSpace: "nowrap" }}>
           ← Back to order
         </Link>
       </div>
 
-      <div style={{ maxWidth: 1100, margin: "0 auto", padding: "40px 32px", display: "grid", gridTemplateColumns: "1fr 400px", gap: 48, alignItems: "start" }}>
+      {/* Two columns on desktop, stacked on phones (see .flow-two-col in globals.css). */}
+      <div className="flow-two-col" style={{ maxWidth: 1100, ["--flow-side" as string]: "400px" }}>
 
         {/* LEFT: form */}
         <div>
           <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.25em", fontWeight: 700, color: "var(--sb-gold)", marginBottom: 14 }}>Checkout</div>
-          <h1 style={{ fontFamily: "var(--font-dm-sans)", fontSize: 40, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.03em", marginBottom: 12, color: "var(--sb-cream)" }}>
+          <h1 className="flow-page-h1" style={{ fontFamily: "var(--font-dm-sans)", fontWeight: 800, lineHeight: 1, letterSpacing: "-0.03em", marginBottom: 12, color: "var(--sb-cream)" }}>
             Where should we <span style={{ color: "var(--sb-red)" }}>send</span> it?
           </h1>
           <p style={{ fontSize: 14, color: "var(--sb-muted)", marginBottom: 32, lineHeight: 1.5 }}>
@@ -294,7 +295,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ tripId: str
 
           {/* 1. Contact (from Google account, read-only) */}
           <FormSection num={1} title="Contact">
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div className="checkout-contact-grid">
               <div>
                 <label style={LABEL_STYLE}>Name</label>
                 <div style={readonlyBox}>{user?.name ?? "…"}</div>
@@ -387,7 +388,7 @@ export default function CheckoutPage({ params }: { params: Promise<{ tripId: str
         </div>
 
         {/* RIGHT: summary */}
-        <div style={{ position: "sticky", top: 20, background: "var(--sb-panel)", borderRadius: 18, padding: 24 }}>
+        <div className="flow-side-summary" style={{ ["--flow-sticky-top" as string]: "20px", background: "var(--sb-panel)", borderRadius: 18, padding: 24 }}>
           <div style={{ fontFamily: "var(--font-bricolage)", fontSize: 18, fontWeight: 800, marginBottom: 16, paddingBottom: 14, borderBottom: DASH, color: "var(--sb-cream)" }}>
             Order summary
           </div>
